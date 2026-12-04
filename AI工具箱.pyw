@@ -606,9 +606,20 @@ class LlamaLauncherApp:
         self.create_input_row(g_model, "图像最大Tokens (--image-max-tokens):", "", "image_max_tokens")
         self.create_input_row(g_model, "GPU加速层数 (-ngl):", "", "ngl")
         self.create_check_row(g_model, "全量 MoE 专家置内存 (-cmoe)", False, "cmoe")
+        entry_ncmoe = self.create_input_row(g_model, "CPU MoE专家层数 (-ncmoe):", "", "ncmoe")
         self.create_input_row(g_model, "MoE 显存缓存 (--moe-cache-mib):", "", "moe_cache_mib")
         self.create_input_row(g_model, "MoE CPU分担 (--moe-cache-cpu-share):", "", "moe_cache_cpu_share")
         self.create_input_row(g_model, "张量设备覆盖 (-ot, --override-tensor):", "", "override_tensor")
+
+        def _update_moe_state(*_):
+            state = "disabled" if self.vars["cmoe"].get() else "normal"
+            try:
+                entry_ncmoe.configure(state=state)
+            except tk.TclError:
+                pass
+
+        self.vars["cmoe"].trace_add("write", _update_moe_state)
+        _update_moe_state()
         self.create_input_row(g_model, "批处理大小 (-b):", "2048", "b")
         self.create_input_row(g_model, "物理批处理大小 (-ub):", "512", "ub")
         self.create_check_row(g_model, "禁止上下文滑动 (--no-context-shift)", False, "no_context_shift")
@@ -619,6 +630,7 @@ class LlamaLauncherApp:
         self.create_enum_row(g_reason, "推理模式 (--reasoning):", "reasoning")
         self.create_enum_row(g_reason, "思考力度 (--reasoning-effort):", "reasoning_effort")
         self.create_enum_row(g_reason, "思考格式 (--reasoning-format):", "reasoning_format")
+        self.create_check_row(g_reason, "不保留历史思考 (--no-reasoning-preserve)", False, "no_reasoning_preserve")
 
         # --- 4. 性能与内存 ---
         g_perf = ttk.LabelFrame(self.left_frame, text="性能与内存")
@@ -826,8 +838,9 @@ API 密钥 (--api-key)： 设置服务鉴权 Token，防误调或满足客户端
 上下文长度 (-c, --ctx-size)： 模型最大上下文 Token 数（默认 16384）。
 图像 Token 限制 (--image-min-tokens / --image-max-tokens)： 动态分辨率视觉模型单图 Token 上下限。
 GPU 加速层数 (-ngl)： 卸载到 GPU 的层数，显存充裕填 99/999。
-全量 MoE 专家置内存 (-cmoe)： 将全部 MoE 专家留存系统内存，配合 --moe-cache-mib 动态缓存热专家。
-MoE 显存缓存 (--moe-cache-mib) / CPU分担 (--moe-cache-cpu-share)： 在显存中动态缓存热专家的 MiB 预算及未命中时的 CPU 分担比例（如 0.8）。
+全量 MoE 专家置内存 (-cmoe)： 将全部 MoE 专家留存系统内存，配合 --moe-cache-mib 动态缓存热专家（启用后与 -ncmoe 互斥）。
+CPU MoE 专家层数 (-ncmoe)： 仅将前 N 层 MoE 专家留存内存、其余层静态放入显存；可单独使用，也可叠加 --moe-cache-mib 缓存前 N 层热专家。
+MoE 显存缓存 (--moe-cache-mib) / CPU分担 (--moe-cache-cpu-share)： 在显存中动态缓存热专家的 MiB 预算及未命中时的 CPU 分担比例（如 0.8），兼容 -cmoe 与 -ncmoe。
 张量设备覆盖 (-ot, --override-tensor)： 按正则强制指定张量存放设备（如 per_layer_token_embd=CPU 将大模型 n-gram 记忆表留在内存）。
 批处理大小 (-b / -ub)： -b 为逻辑 Batch，-ub 为物理硬件计算 Batch。
 禁止上下文滑动 (--no-context-shift)： 勾选后超长上下文将直接报错截断，禁止自动滑动窗口裁剪历史。
@@ -836,6 +849,7 @@ MoE 显存缓存 (--moe-cache-mib) / CPU分担 (--moe-cache-cpu-share)： 在显
 推理模式 (--reasoning)： auto / on / off。
 思考力度 (--reasoning-effort)： default / minimal / low / medium / high / xhigh / max。
 思考格式 (--reasoning-format)： auto / none / deepseek / deepseek-legacy。
+不保留历史思考 (--no-reasoning-preserve)： 剥离历史轮次中的 <think> 思考过程，节省长对话上下文与 KV 显存（可能降低前缀缓存命中率，默认不勾选）。
 
 4. 性能与内存
 CPU 线程数 (-t / -tb)： 生成线程与 Batch 提示词处理线程数。
@@ -1022,6 +1036,7 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（默认 f16；支持 f16/q8_0/
             ("no_context_shift", "--no-context-shift", True),
             ("ngl", "-ngl", False),
             ("cmoe", "-cmoe", True),
+            ("ncmoe", "-ncmoe", False),
             ("moe_cache_mib", "--moe-cache-mib", False),
             ("moe_cache_cpu_share", "--moe-cache-cpu-share", False),
             ("override_tensor", "-ot", False),
@@ -1047,6 +1062,7 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（默认 f16；支持 f16/q8_0/
             ("reasoning", "--reasoning", False),
             ("reasoning_effort", "--reasoning-effort", False),
             ("reasoning_format", "--reasoning-format", False),
+            ("no_reasoning_preserve", "--no-reasoning-preserve", True),
             # --- 采样设置 ---
             ("n_predict", "-n", False),
             ("temp", "--temp", False),
@@ -1075,10 +1091,13 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（默认 f16；支持 f16/q8_0/
         is_spec = bool(spec)
         is_ext_draft = is_spec and ("draft" in spec)
         has_mmproj = bool(self._get_str("mmproj"))
+        use_cmoe = bool(self.vars.get("cmoe") and self.vars["cmoe"].get())
         model_path = self._get_str("model")
 
         for var_key, flag, is_boolean in mappings:
             if var_key not in self.vars:
+                continue
+            if var_key == "ncmoe" and use_cmoe:
                 continue
             if var_key == "no_mmproj_offload" and not has_mmproj:
                 continue
