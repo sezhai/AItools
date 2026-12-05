@@ -641,7 +641,6 @@ class LlamaLauncherApp:
         self.create_enum_row(g_perf, "KV Cache 类型 K (-ctk):", "ctk")
         self.create_enum_row(g_perf, "KV Cache 类型 V (-ctv):", "ctv")
         self.create_check_row(g_perf, "优化/卸载KV缓存 (-kvo)", True, "kvo")
-        self.create_input_row(g_perf, "缓存块重用 (--cache-reuse):", "", "cache_reuse")
         self.create_enum_row(g_perf, "加载模式 (-lm, --load-mode):", "load_mode")
         self.create_enum_row(g_perf, "按需延迟加载 (-lzm, --lazy-mode):", "lazy_mode")
         self.create_input_row(g_perf, "缓存 RAM 限制 (--cache-ram):", "", "cache_ram")
@@ -671,11 +670,10 @@ class LlamaLauncherApp:
         combo_draft_ngl = self.create_combo_row(g_spec, "草稿GPU层数 (--spec-draft-ngl):",
                                                 ("", "all", "99", "0"), "", "draft_ngl", readonly=False)
         entry_draft_max = self.create_input_row(g_spec, "草稿最大Tokens (--spec-draft-n-max):", "", "draft_max")
-        entry_draft_min = self.create_input_row(g_spec, "草稿最小Tokens (--spec-draft-n-min):", "", "draft_min")
         entry_draft_p_min = self.create_input_row(g_spec, "草稿最小概率 (--spec-draft-p-min):", "", "draft_p_min")
 
         self._ext_draft_widgets = (entry_draft_model, btn_draft_model, combo_draft_ngl)
-        self._general_spec_entries = (entry_draft_max, entry_draft_min, entry_draft_p_min)
+        self._general_spec_entries = (entry_draft_max, entry_draft_p_min)
 
         def _update_draft_state(*_):
             spec = self._get_str("spec_type")
@@ -706,14 +704,8 @@ class LlamaLauncherApp:
         self.create_input_row(g_sample, "Top-K采样 (--top-k):", "40", "top_k")
         self.create_input_row(g_sample, "最小概率 (--min-p):", "0.05", "min_p")
         self.create_input_row(g_sample, "存在惩罚 (--presence-penalty):", "0.00", "presence_penalty")
-        self.create_input_row(g_sample, "频率惩罚 (--frequency-penalty):", "0.00", "frequency_penalty")
-
-        # --- 7. 高级采样 ---
-        g_adv = ttk.LabelFrame(self.left_frame, text="高级采样")
-        g_adv.pack(fill=tk.X, padx=5, pady=5)
-        self.create_input_row(g_adv, "重复惩罚 (--repeat-penalty):", "1.00", "repeat_penalty")
-        self.create_input_row(g_adv, "重复惩罚范围 (--repeat-last-n):", "64", "repeat_last_n")
-        self.create_input_row(g_adv, "随机种子 (-s, --seed):", "-1", "seed")
+        self.create_input_row(g_sample, "重复惩罚 (--repeat-penalty):", "1.00", "repeat_penalty")
+        self.create_input_row(g_sample, "随机种子 (-s, --seed):", "-1", "seed")
 
     def build_right_panel(self):
         top_frame = ttk.Frame(self.right_frame)
@@ -856,7 +848,6 @@ CPU 线程数 (-t / -tb)： 生成线程与 Batch 提示词处理线程数。
 Flash Attention (-fa)： 闪烁注意力（推荐 auto / on），大幅降低显存并提速。
 KV Cache 类型 (-ctk / -ctv)： 上下文量化（默认 f16；支持 f16/q8_0/bf16/q4_0/q4_1/q5_0/q5_1/iq4_nl/f32）。
 优化/卸载 KV 缓存 (-kvo)： 默认开启；取消勾选将显式传 --no-kv-offload 禁用卸载。
-缓存块重用 (--cache-reuse)： 设置 KV 缓存块重用阈值（建议 256 或 512），大幅降低多轮长对话与 RAG 的首字延迟。
 加载模式 (-lm, --load-mode)： auto / none / mmap / mlock / mmap+mlock / dio。
 按需延迟加载 (-lzm, --lazy-mode)： auto / on / off，大模型在 mmap 下按需读取层嵌入张量，大幅降低物理 RAM 占用。
 缓存 RAM 限制 (--cache-ram)： 限制主机缓存 RAM（设为 0 可关闭内存缓存）。
@@ -877,13 +868,13 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（默认 f16；支持 f16/q8_0/
   - ngram-mod / ngram-simple: 纯 CPU 零显存开销的 N-gram 自推测加速。
 草稿GPU层数 (--spec-draft-ngl)： 外挂草稿/MTP 模型卸载到 GPU 的层数（推荐填 all；内置头留空）。
 草稿最小概率 (--spec-draft-p-min)： 投机置信度门限（外挂小草稿建议 0.5~0.6，内置MTP/大步长建议 0.75~0.80），低于此概率提前退出，避免无效草稿拖慢速度。
-草稿 Tokens 范围 (--spec-draft-n-max / --spec-draft-n-min)： 单步投机最大/最小生成数量。
+草稿最大 Tokens (--spec-draft-n-max)： 单步投机最大生成数量。
 
-6. 采样与高级采样
+6. 采样设置
 最大生成数 (-n, --n-predict)： 单次响应最大生成 Token 数（-1 表示不限制）。
 温度 (--temp) / Top-P / Top-K / Min-P： 标准核采样与最小概率门限。
-存在惩罚 (--presence-penalty) / 频率惩罚 (--frequency-penalty)： 抑制主题重复与高频词复读。
-重复惩罚 (--repeat-penalty) / 惩罚范围 (--repeat-last-n)： 传统滑窗重复抑制及回溯 Token 窗口。
+存在惩罚 (--presence-penalty)： 对已出现过的 Token 施加固定惩罚，抑制思考循环与主题复读（通常设 0.0~1.5）。
+重复惩罚 (--repeat-penalty)： 传统乘除式重复抑制系数（1.00 表示关闭，Qwen 建议保持 1.00）。
 随机种子 (-s, --seed)： 固定随机数种子以复现结果（-1 表示每次随机）。
 """
         txt.insert(tk.END, help_content)
@@ -1048,7 +1039,6 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（默认 f16；支持 f16/q8_0/
             ("fa", "-fa", False),
             ("ctk", "-ctk", False),
             ("ctv", "-ctv", False),
-            ("cache_reuse", "--cache-reuse", False),
             ("load_mode", "--load-mode", False),
             ("lazy_mode", "--lazy-mode", False),
             ("cache_ram", "--cache-ram", False),
@@ -1070,10 +1060,7 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（默认 f16；支持 f16/q8_0/
             ("top_k", "--top-k", False),
             ("min_p", "--min-p", False),
             ("presence_penalty", "--presence-penalty", False),
-            ("frequency_penalty", "--frequency-penalty", False),
-            # --- 高级采样 ---
             ("repeat_penalty", "--repeat-penalty", False),
-            ("repeat_last_n", "--repeat-last-n", False),
             ("seed", "-s", False),
             # --- 模板 ---
             ("chat_template_file", "--chat-template-file", False),
@@ -1083,7 +1070,6 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（默认 f16；支持 f16/q8_0/
             ("draft_model", "--model-draft", False),
             ("draft_ngl", "--spec-draft-ngl", False),
             ("draft_max", "--spec-draft-n-max", False),
-            ("draft_min", "--spec-draft-n-min", False),
             ("draft_p_min", "--spec-draft-p-min", False),
         )
 
@@ -1103,7 +1089,7 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（默认 f16；支持 f16/q8_0/
                 continue
             if var_key in ("draft_model", "draft_ngl") and not is_ext_draft:
                 continue
-            if var_key in ("draft_max", "draft_min", "draft_p_min") and not is_spec:
+            if var_key in ("draft_max", "draft_p_min") and not is_spec:
                 continue
 
             if is_boolean:
