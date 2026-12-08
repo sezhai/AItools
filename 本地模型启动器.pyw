@@ -108,6 +108,7 @@ _BASALT_GROUPS = (
     ("模型与服务设置", (
         ("model", "models", "模型文件 (model, *.basalt):", "file", [("Basalt Model", "*.basalt"), ("All files", "*.*")], ""),
         ("alias", "models", "模型别名 (alias):", "str", None, ""),
+        ("vision", "models", "视觉模式 (vision):", "combo", ("", "off", "dynamic", "cpu"), ""),
         ("host", "server", "监听地址 (host):", "str", None, "127.0.0.1"),
         ("port", "server", "监听端口 (port):", "int", None, "8080"),
         ("lazy", "server", "按需延迟加载 (lazy):", "tri_bool", _BASALT_TRI_CHOICES, ""),
@@ -127,14 +128,15 @@ _BASALT_GROUPS = (
         ("expert-profile-save", "engine", "热点保存路径 (expert-profile-save):", "str", None, ""),
         ("max-running", "models", "并发槽位数 (max-running):", "int", None, ""),
         ("kv-pool", "models", "KV 池共享 (kv-pool):", "tri_bool", _BASALT_TRI_CHOICES, ""),
-        ("vision", "models", "视觉模式 (vision):", "combo", ("", "off", "dynamic", "cpu"), ""),
     )),
-    ("推理、投机解码与采样", (
-        ("spec", "engine", "投机验证窗口 (spec, 0=关):", "int", None, ""),
-        ("drafter", "engine", "草稿器类型 (drafter):", "combo_ro", ("", "dflash2", "mtp"), ""),
+    ("推理与投机解码", (
         ("reasoning-effort", "models", "思考力度 (reasoning-effort):", "combo_ro", _BASALT_REASON_EFFORT, ""),
         ("reasoning-budget-tokens", "models", "思考预算 (reasoning-budget-tokens):", "int", None, ""),
         ("thinking-loop-tokens", "models", "循环截断 (thinking-loop-tokens):", "int", None, ""),
+        ("spec", "engine", "投机验证窗口 (spec):", "int", None, ""),
+        ("drafter", "engine", "草稿器类型 (drafter):", "combo_ro", ("", "dflash2", "mtp"), ""),
+    )),
+    ("采样设置", (
         ("temperature", "models", "温度 (temperature):", "float", None, ""),
         ("top-p", "models", "Top-P (top-p):", "float", None, ""),
         ("top-k", "models", "Top-K (top-k):", "int", None, ""),
@@ -632,7 +634,6 @@ class LlamaLauncherApp:
             for k, var in (
                 ("llama_dir", self.vars.get("llama_dir")),
                 ("basalt_dir", self.basalt_cli_vars.get("basalt_dir")),
-                ("basalt_python", self.basalt_cli_vars.get("python")),
                 ("basalt_extra_args", self.basalt_cli_vars.get("extra_args")),
             ):
                 if var is not None and isinstance(prefs.get(k), str):
@@ -657,7 +658,6 @@ class LlamaLauncherApp:
                 "basalt_config_file": self.basalt_config_file,
                 "llama_dir": self._get_str("llama_dir"),
                 "basalt_dir": self._get_var_str(self.basalt_cli_vars, "basalt_dir"),
-                "basalt_python": self._get_var_str(self.basalt_cli_vars, "python"),
                 "basalt_extra_args": self._get_var_str(self.basalt_cli_vars, "extra_args"),
             }
             with open(path, "w", encoding="utf-8") as f:
@@ -1035,10 +1035,6 @@ class LlamaLauncherApp:
         g_cli.pack(fill=tk.X, padx=5, pady=5)
         self.create_dir_row(g_cli, "Basalt 根目录 / bin 目录:", "", "basalt_dir",
                             target_vars=self.basalt_cli_vars, target_defaults=self._basalt_cli_defaults)
-        self.create_file_row(g_cli, "Python 路径 (--python, 可选):", "", "python",
-                             filetypes=[("Python", "python*.exe;python*"), ("All files", "*.*")],
-                             initial_var_key="basalt_dir", initial_var_map=self.basalt_cli_vars,
-                             target_vars=self.basalt_cli_vars, target_defaults=self._basalt_cli_defaults)
         self.create_input_row(g_cli, "API 密钥 (--api-key, CLI):", "", "api_key",
                               target_vars=self.basalt_cli_vars, target_defaults=self._basalt_cli_defaults)
         self.create_input_row(g_cli, "附加 CLI 参数 (兜底透传):", "", "extra_args",
@@ -1233,12 +1229,12 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（留空使用引擎默认；�
 
 1. 程序与命令行专属（不写入 config.json）
 Basalt 根目录 / bin 目录： 选择 Basalt 根目录或其 bin 目录，也可直接指定 basalt.exe。
-Python 路径 (--python)： 可选，留空由 basalt.exe 自动查找 Python；未配置默认环境时可手动指定。
 API 密钥 (--api-key)： 用法参考 llama.cpp（Basalt 须由命令行追加，不写入 config JSON）。
-附加 CLI 参数： 透传其余未列出的 CLI 选项（如 --mmap-experts 关闭常驻内存、--api-key-file、--more-samplers on、--totals-reset、--gbnf-grammar on 等）。
+附加 CLI 参数： 透传其余未列出的 CLI 选项（如 --python、--mmap-experts、--api-key-file、--more-samplers on、--totals-reset、--gbnf-grammar on 等）。
 
 2. 模型与服务设置
 模型文件 (model) / 模型别名 (alias) / 监听地址 (host) / 监听端口 (port)： 含义与用法参考 llama.cpp 第 1 节（模型为单文件 *.basalt 包，视觉投影/Tokenizer/模板通常已内置）。
+视觉模式 (vision)： off（关闭）/ dynamic（借用专家缓存槽位编码图像，空闲不占显存）/ cpu（纯 CPU 运算，参考 llama.cpp 第 1 节 `--no-mmproj-offload`）。
 按需延迟加载 (lazy) / 调试日志 (debug)： 三态选项（留空=使用 Basalt 默认，true=显式开启，false=显式关闭）。
 空闲卸载秒数 (idle-unload)： 用法参考 llama.cpp 第 5 节空闲休眠超时，连续空闲 N 秒后卸载模型释放显存，新请求到来时重新加载。
 
@@ -1254,15 +1250,16 @@ N-gram 读取 (ple-io)： direct（默认，SSD 直读，节省系统内存）�
 专家热点配置 (expert-profile) / 热点保存路径 (expert-profile-save)： 两者均为 *.prof 热点布局路径；若“热点保存路径”指向的文件已存在，启动时会自动读取它作为初始布局，通常无需再重复填写“专家热点配置”（仅当加载只读预设且不希望写回覆盖时才分开设置）。
 并发槽位数 (max-running)： 用法参考 llama.cpp 第 5 节 `-np`。
 KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则固定为各槽位预分配全上下文 KV。
-视觉模式 (vision)： off（关闭）/ dynamic（借用专家缓存槽位编码图像，空闲不占显存）/ cpu（纯 CPU 运算，参考 llama.cpp 第 1 节 `--no-mmproj-offload`）。
 
-4. 推理、投机解码与采样
-投机验证窗口 (spec) / 草稿器类型 (drafter)： 用法参考 llama.cpp 第 5b 节（Basalt 草稿器已内置于 .basalt 包，spec=0 关闭）。
+4. 推理与投机解码
 思考力度 (reasoning-effort)： 用法参考 llama.cpp 第 3 节。
 思考预算 (reasoning-budget-tokens) / 循环截断 (thinking-loop-tokens)： 限制单次思考最大 Token 预算或连续重复同一 Token 时强制结束思考。
+投机验证窗口 (spec) / 草稿器类型 (drafter)： 用法参考 llama.cpp 第 5b 节；Basalt 草稿器已内置于 .basalt 包（dflash2 或 mtp），spec 设为 0 或 1 关闭投机解码，大于 1 为最大验证步长，留空使用模型包默认。
+
+5. 采样设置
 温度 / Top-P / Top-K / Min-P / 随机种子： 用法参考 llama.cpp 第 6 节（作为请求未传采样参数时的默认值）。
 
-5. 无损兼容说明
+6. 无损兼容说明
 加载任意标准 v2 basalt_config.json 时，界面未列出的扩展键名及多模型额外条目会无损保留，保存时不丢失；若启动前界面有未保存修改，启动器会在工作区 tmp/ 自动生成绝对路径版运行配置。
 """
         txt.insert(tk.END, help_content)
@@ -1602,10 +1599,6 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
             is_runtime_tmp = False
 
         cmd = [exe_path, "serve", "--config", cfg_path]
-
-        py_path = self._get_var_str(self.basalt_cli_vars, "python")
-        if py_path:
-            cmd.extend(["--python", py_path])
 
         api_key = self._get_var_str(self.basalt_cli_vars, "api_key")
         if api_key:
