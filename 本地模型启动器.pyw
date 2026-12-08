@@ -78,16 +78,16 @@ class _DXGI_ADAPTER_DESC1(ctypes.Structure):
 
 
 # ====== 枚举字段单一数据源: key -> (合法选项元组, 默认值) ======
-_KV_TYPES = ("f16", "q8_0", "bf16", "q4_0", "q4_1", "q5_0", "q5_1", "iq4_nl", "f32")
+_KV_TYPES = ("", "f16", "q8_0", "bf16", "q4_0", "q4_1", "q5_0", "q5_1", "iq4_nl", "f32")
 _ENUM_OPTIONS = {
-    "reasoning":        (("auto", "on", "off"), "auto"),
-    "reasoning_format": (("auto", "none", "deepseek", "deepseek-legacy"), "auto"),
-    "reasoning_effort": (("default", "minimal", "low", "medium", "high", "xhigh", "max"), "default"),
-    "fa":               (("auto", "on", "off"), "auto"),
+    "reasoning":        (("", "auto", "on", "off"), ""),
+    "reasoning_format": (("", "auto", "none", "deepseek", "deepseek-legacy"), ""),
+    "reasoning_effort": (("", "default", "minimal", "low", "medium", "high", "xhigh", "max"), ""),
+    "fa":               (("", "auto", "on", "off"), ""),
     "lazy_mode":        (("", "auto", "on", "off"), ""),
     "load_mode":        (("", "auto", "none", "mmap", "mlock", "mmap+mlock", "dio"), ""),
-    "ctk":              (_KV_TYPES, "f16"),
-    "ctv":              (_KV_TYPES, "f16"),
+    "ctk":              (_KV_TYPES, ""),
+    "ctv":              (_KV_TYPES, ""),
     "spec_type":        (
         ("", "draft-simple", "draft-mtp", "draft-eagle3", "draft-dflash",
          "draft-dspark", "ngram-simple", "ngram-mod", "ngram-cache",
@@ -111,33 +111,35 @@ _BASALT_GROUPS = (
         ("host", "server", "监听地址 (host):", "str", None, "127.0.0.1"),
         ("port", "server", "监听端口 (port):", "int", None, "8080"),
         ("lazy", "server", "按需延迟加载 (lazy):", "tri_bool", _BASALT_TRI_CHOICES, ""),
-        ("debug", "server", "调试日志与告警 (debug):", "tri_bool", _BASALT_TRI_CHOICES, ""),
-        ("idle-unload", "models", "空闲自动卸载秒数 (idle-unload):", "float", None, ""),
+        ("debug", "server", "调试日志 (debug):", "tri_bool", _BASALT_TRI_CHOICES, ""),
+        ("idle-unload", "models", "空闲卸载秒数 (idle-unload):", "float", None, ""),
     )),
     ("上下文、显存与 MoE 调度", (
         ("max-context", "models", "上下文长度 (max-context):", "combo", _BASALT_CTX_CHOICES, ""),
         ("kv", "models", "KV Cache 精度 (kv):", "combo", _BASALT_KV_CHOICES, ""),
-        ("vram-reserve-mib", "engine", "主卡预留显存 MiB (vram-reserve-mib):", "int", None, ""),
-        ("ram-reserve-mib", "engine", "系统预留内存 MiB (ram-reserve-mib):", "int", None, ""),
-        ("resident-experts", "engine", "MoE 专家内存常驻 (resident-experts):", "tri_bool", _BASALT_TRI_CHOICES, ""),
-        ("ple-io", "engine", "N-gram 表读取方式 (ple-io):", "combo_ro", ("", "direct", "ram"), ""),
+        ("vram-reserve-mib", "engine", "显存预留 (vram-reserve-mib):", "int", None, ""),
+        ("expert-cache", "engine", "显存专家槽位数 (expert-cache):", "combo", ("", "auto"), ""),
+        ("ram-reserve-mib", "engine", "内存预留 (ram-reserve-mib):", "int", None, ""),
+        ("resident-budget-gib", "engine", "常驻内存上限 (resident-budget-gib):", "float", None, ""),
+        ("checkpoint-pool-mib", "engine", "检查点池 (checkpoint-pool-mib):", "int", None, ""),
+        ("ple-io", "engine", "N-gram 读取 (ple-io):", "combo_ro", ("", "direct", "ram"), ""),
         ("expert-profile", "engine", "专家热点配置 (expert-profile):", "file", [("Expert Profile", "*.prof"), ("All files", "*.*")], ""),
-        ("expert-profile-save", "engine", "保存学到热点路径 (expert-profile-save):", "str", None, ""),
-        ("max-running", "models", "最大并发槽位 (max-running):", "int", None, ""),
+        ("expert-profile-save", "engine", "热点保存路径 (expert-profile-save):", "str", None, ""),
+        ("max-running", "models", "并发槽位数 (max-running):", "int", None, ""),
         ("kv-pool", "models", "KV 池共享 (kv-pool):", "tri_bool", _BASALT_TRI_CHOICES, ""),
         ("vision", "models", "视觉模式 (vision):", "combo", ("", "off", "dynamic", "cpu"), ""),
     )),
-    ("推理、投机解码与默认采样", (
+    ("推理、投机解码与采样", (
         ("spec", "engine", "投机验证窗口 (spec, 0=关):", "int", None, ""),
         ("drafter", "engine", "草稿器类型 (drafter):", "combo_ro", ("", "dflash2", "mtp"), ""),
-        ("reasoning-effort", "models", "默认思考力度 (reasoning-effort):", "combo_ro", _BASALT_REASON_EFFORT, ""),
-        ("reasoning-budget-tokens", "models", "思考预算 Tokens (reasoning-budget-tokens):", "int", None, ""),
-        ("thinking-loop-tokens", "models", "思考死循环截断 (thinking-loop-tokens):", "int", None, ""),
-        ("temperature", "models", "默认温度 (temperature):", "float", None, ""),
-        ("top-p", "models", "默认 Top-P (top-p):", "float", None, ""),
-        ("top-k", "models", "默认 Top-K (top-k):", "int", None, ""),
-        ("min-p", "models", "默认 Min-P (min-p):", "float", None, ""),
-        ("seed", "models", "默认随机种子 (seed):", "int", None, ""),
+        ("reasoning-effort", "models", "思考力度 (reasoning-effort):", "combo_ro", _BASALT_REASON_EFFORT, ""),
+        ("reasoning-budget-tokens", "models", "思考预算 (reasoning-budget-tokens):", "int", None, ""),
+        ("thinking-loop-tokens", "models", "循环截断 (thinking-loop-tokens):", "int", None, ""),
+        ("temperature", "models", "温度 (temperature):", "float", None, ""),
+        ("top-p", "models", "Top-P (top-p):", "float", None, ""),
+        ("top-k", "models", "Top-K (top-k):", "int", None, ""),
+        ("min-p", "models", "Min-P (min-p):", "float", None, ""),
+        ("seed", "models", "随机种子 (seed):", "int", None, ""),
     )),
 )
 
@@ -920,8 +922,8 @@ class LlamaLauncherApp:
         g_model = ttk.LabelFrame(root_panel, text="模型参数")
         g_model.pack(fill=tk.X, padx=5, pady=5)
         self.create_combo_row(g_model, "上下文长度 (-c, --ctx-size):",
-                              ("16384", "24576", "32768", "65536", "81920", "98304", "131072", "262144"),
-                              "16384", "ctx")
+                              ("", "16384", "24576", "32768", "65536", "81920", "98304", "131072", "262144"),
+                              "", "ctx")
         self.create_input_row(g_model, "图像最小Tokens (--image-min-tokens):", "", "image_min_tokens")
         self.create_input_row(g_model, "图像最大Tokens (--image-max-tokens):", "", "image_max_tokens")
         self.create_input_row(g_model, "GPU加速层数 (-ngl):", "", "ngl")
@@ -940,8 +942,8 @@ class LlamaLauncherApp:
 
         self.vars["cmoe"].trace_add("write", _update_moe_state)
         _update_moe_state()
-        self.create_input_row(g_model, "批处理大小 (-b):", "2048", "b")
-        self.create_input_row(g_model, "物理批处理大小 (-ub):", "512", "ub")
+        self.create_input_row(g_model, "批处理大小 (-b):", "", "b")
+        self.create_input_row(g_model, "物理批处理大小 (-ub):", "", "ub")
         self.create_check_row(g_model, "禁止上下文滑动 (--no-context-shift)", False, "no_context_shift")
 
         # --- 3. 推理/思考模式 ---
@@ -969,7 +971,7 @@ class LlamaLauncherApp:
         # --- 5. 请求控制与模板 ---
         g_req = ttk.LabelFrame(root_panel, text="请求控制与模板")
         g_req.pack(fill=tk.X, padx=5, pady=5)
-        self.create_input_row(g_req, "并发槽位数 (-np, --parallel):", "1", "np")
+        self.create_input_row(g_req, "并发槽位数 (-np, --parallel):", "", "np")
         self.create_input_row(g_req, "空闲休眠超时 (--sleep-idle-seconds):", "", "sleep_idle_seconds")
         self.create_check_row(g_req, "启用向量嵌入 (--embedding)", False, "embedding")
         self.create_check_row(g_req, "启用重排序 (--reranking)", False, "reranking")
@@ -1018,14 +1020,14 @@ class LlamaLauncherApp:
         # --- 6. 采样设置 ---
         g_sample = ttk.LabelFrame(root_panel, text="采样设置")
         g_sample.pack(fill=tk.X, padx=5, pady=5)
-        self.create_input_row(g_sample, "最大生成数 (-n, --n-predict):", "-1", "n_predict")
-        self.create_input_row(g_sample, "温度 (--temp):", "0.80", "temp")
-        self.create_input_row(g_sample, "Top-P采样 (--top-p):", "0.95", "top_p")
-        self.create_input_row(g_sample, "Top-K采样 (--top-k):", "40", "top_k")
-        self.create_input_row(g_sample, "最小概率 (--min-p):", "0.05", "min_p")
-        self.create_input_row(g_sample, "存在惩罚 (--presence-penalty):", "0.00", "presence_penalty")
-        self.create_input_row(g_sample, "重复惩罚 (--repeat-penalty):", "1.00", "repeat_penalty")
-        self.create_input_row(g_sample, "随机种子 (-s, --seed):", "-1", "seed")
+        self.create_input_row(g_sample, "最大生成数 (-n, --n-predict):", "", "n_predict")
+        self.create_input_row(g_sample, "温度 (--temp):", "", "temp")
+        self.create_input_row(g_sample, "Top-P采样 (--top-p):", "", "top_p")
+        self.create_input_row(g_sample, "Top-K采样 (--top-k):", "", "top_k")
+        self.create_input_row(g_sample, "最小概率 (--min-p):", "", "min_p")
+        self.create_input_row(g_sample, "存在惩罚 (--presence-penalty):", "", "presence_penalty")
+        self.create_input_row(g_sample, "重复惩罚 (--repeat-penalty):", "", "repeat_penalty")
+        self.create_input_row(g_sample, "随机种子 (-s, --seed):", "", "seed")
 
     def _build_basalt_panel(self, root_panel):
         # --- B1. Basalt 程序与命令行专属选项（不写入 config.json） ---
@@ -1174,7 +1176,7 @@ API 密钥 (--api-key)： 设置服务鉴权 Token，防误调或满足客户端
 监听地址 (--host) 与 端口 (--port)： 默认 127.0.0.1 : 8080。
 
 2. 模型参数
-上下文长度 (-c, --ctx-size)： 模型最大上下文 Token 数（默认 16384）。
+上下文长度 (-c, --ctx-size)： 模型最大上下文 Token 数（留空使用引擎默认）。
 图像 Token 限制 (--image-min-tokens / --image-max-tokens)： 动态分辨率视觉模型单图 Token 上下限。
 GPU 加速层数 (-ngl)： 卸载到 GPU 的层数，显存充裕填 99/999。
 全量 MoE 专家置内存 (-cmoe)： 将全部 MoE 专家留存系统内存，配合 --moe-cache-mib 动态缓存热专家（启用后与 -ncmoe 互斥）。
@@ -1193,7 +1195,7 @@ MoE 显存缓存 (--moe-cache-mib) / CPU分担 (--moe-cache-cpu-share)： 在显
 4. 性能与内存
 CPU 线程数 (-t / -tb)： 生成线程与 Batch 提示词处理线程数。
 Flash Attention (-fa)： 闪烁注意力（推荐 auto / on），大幅降低显存并提速。
-KV Cache 类型 (-ctk / -ctv)： 上下文量化（默认 f16；支持 f16/q8_0/bf16/q4_0/q4_1/q5_0/q5_1/iq4_nl/f32）。
+KV Cache 类型 (-ctk / -ctv)： 上下文量化（留空使用引擎默认；支持 f16/q8_0/bf16/q4_0/q4_1/q5_0/q5_1/iq4_nl/f32）。
 优化/卸载 KV 缓存 (-kvo)： 默认开启；取消勾选将显式传 --no-kv-offload 禁用卸载。
 加载模式 (-lm, --load-mode)： auto / none / mmap / mlock / mmap+mlock / dio。
 按需延迟加载 (-lzm, --lazy-mode)： auto / on / off，大模型在 mmap 下按需读取层嵌入张量，大幅降低物理 RAM 占用。
@@ -1233,30 +1235,32 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（默认 f16；支持 f16/q8_0/
 Basalt 根目录 / bin 目录： 选择 Basalt 根目录或其 bin 目录，也可直接指定 basalt.exe。
 Python 路径 (--python)： 可选，留空由 basalt.exe 自动查找 Python；未配置默认环境时可手动指定。
 API 密钥 (--api-key)： 用法参考 llama.cpp（Basalt 须由命令行追加，不写入 config JSON）。
-附加 CLI 参数： 透传其余未列出的 CLI 选项（如 --api-key-file / --more-samplers on / --totals-reset / --gbnf-grammar on）。
+附加 CLI 参数： 透传其余未列出的 CLI 选项（如 --mmap-experts 关闭常驻内存、--api-key-file、--more-samplers on、--totals-reset、--gbnf-grammar on 等）。
 
 2. 模型与服务设置
-模型文件 (model) / 别名 (alias) / 监听地址 (host) / 端口 (port)： 含义与用法参考 llama.cpp 第 1 节（模型为单文件 *.basalt 包，视觉投影/Tokenizer/模板通常已内置）。
+模型文件 (model) / 模型别名 (alias) / 监听地址 (host) / 监听端口 (port)： 含义与用法参考 llama.cpp 第 1 节（模型为单文件 *.basalt 包，视觉投影/Tokenizer/模板通常已内置）。
 按需延迟加载 (lazy) / 调试日志 (debug)： 三态选项（留空=使用 Basalt 默认，true=显式开启，false=显式关闭）。
-空闲自动卸载秒数 (idle-unload)： 用法参考 llama.cpp 第 5 节空闲休眠超时，连续空闲 N 秒后卸载模型释放显存，新请求到来时重新加载。
+空闲卸载秒数 (idle-unload)： 用法参考 llama.cpp 第 5 节空闲休眠超时，连续空闲 N 秒后卸载模型释放显存，新请求到来时重新加载。
 
 3. 上下文、显存与 MoE 调度
 上下文长度 (max-context)： 用法参考 llama.cpp 第 2 节（默认 8192，常用 32768~262144）。
 KV Cache 精度 (kv)： 用法参考 llama.cpp 第 4 节（按模型架构支持 fp16 / int8 / nvfp4 / q4_0 / k8v4 / k8v5 / fp8）。
-主卡预留显存 MiB (vram-reserve-mib)： 为计算图、草稿缓冲与输出头预留的显存下限（默认 700），防显存溢出。
-系统预留内存 MiB (ram-reserve-mib)： 为系统保留的物理内存下限（默认 2048，0=关闭保护）。
-MoE 专家内存常驻 (resident-experts)： 用法参考 llama.cpp 第 2 节 MoE 策略，将显存容不下的热专家锁页常驻系统内存。
-N-gram 表读取方式 (ple-io)： direct（默认，SSD 直读，节省系统内存）或 ram（启动时全表锁页载入内存，读取更快）。
-专家热点配置 (expert-profile) / 保存学到热点路径 (expert-profile-save)： 指定或自动保存高命中率专家布局文件 (*.prof)。
-最大并发槽位 (max-running)： 用法参考 llama.cpp 第 5 节 `-np`。
+显存预留 (vram-reserve-mib)： 为计算图、草稿缓冲与输出头预留的显存下限（默认 700，最低 256），防显存溢出。
+显存专家槽位数 (expert-cache)： 常驻显存的专家槽位上限，auto（默认）按扣除显存预留后的剩余显存自动填充；若填精确整数且超出可用显存，引擎会直接拒绝启动（不会自动缩减）。
+内存预留 (ram-reserve-mib)： 为系统保留的物理内存下限（默认 2048，0=关闭保护）。
+常驻内存上限 (resident-budget-gib)： 限制锁页常驻系统内存的 MoE 专家最大容量（GiB）；带热点配置时常驻默认已开启，留空由引擎自动占用安全余量。不可挤压低于“内存预留”底线，否则拒绝启动。如需退回文件映射请留空并在“附加 CLI 参数”填 --mmap-experts。
+检查点池 (checkpoint-pool-mib)： 用法参考 llama.cpp 第 4 节 `--cache-ram` / `--ctx-checkpoints`，共享锁页检查点内存池（默认高达 4096 MiB）；内存紧张或提高常驻专家上限时建议调小（如 512~1024），但不得低于 2 个检查点容量以免报错。
+N-gram 读取 (ple-io)： direct（默认，SSD 直读，节省系统内存）或 ram（启动时全表锁页载入内存，读取更快）。
+专家热点配置 (expert-profile) / 热点保存路径 (expert-profile-save)： 两者均为 *.prof 热点布局路径；若“热点保存路径”指向的文件已存在，启动时会自动读取它作为初始布局，通常无需再重复填写“专家热点配置”（仅当加载只读预设且不希望写回覆盖时才分开设置）。
+并发槽位数 (max-running)： 用法参考 llama.cpp 第 5 节 `-np`。
 KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则固定为各槽位预分配全上下文 KV。
 视觉模式 (vision)： off（关闭）/ dynamic（借用专家缓存槽位编码图像，空闲不占显存）/ cpu（纯 CPU 运算，参考 llama.cpp 第 1 节 `--no-mmproj-offload`）。
 
-4. 推理、投机解码与默认采样
-投机验证窗口 (spec) / 草稿器 (drafter)： 用法参考 llama.cpp 第 5b 节（Basalt 草稿器已内置于 .basalt 包，spec=0 关闭）。
-默认思考力度 (reasoning-effort)： 用法参考 llama.cpp 第 3 节。
-思考预算 Tokens (reasoning-budget-tokens) / 思考循环截断 (thinking-loop-tokens)： 限制单次思考最大 Token 预算或连续重复同一 Token 时强制结束思考。
-默认温度 / Top-P / Top-K / Min-P / 随机种子： 用法参考 llama.cpp 第 6 节（作为请求未传采样参数时的默认值）。
+4. 推理、投机解码与采样
+投机验证窗口 (spec) / 草稿器类型 (drafter)： 用法参考 llama.cpp 第 5b 节（Basalt 草稿器已内置于 .basalt 包，spec=0 关闭）。
+思考力度 (reasoning-effort)： 用法参考 llama.cpp 第 3 节。
+思考预算 (reasoning-budget-tokens) / 循环截断 (thinking-loop-tokens)： 限制单次思考最大 Token 预算或连续重复同一 Token 时强制结束思考。
+温度 / Top-P / Top-K / Min-P / 随机种子： 用法参考 llama.cpp 第 6 节（作为请求未传采样参数时的默认值）。
 
 5. 无损兼容说明
 加载任意标准 v2 basalt_config.json 时，界面未列出的扩展键名及多模型额外条目会无损保留，保存时不丢失；若启动前界面有未保存修改，启动器会在工作区 tmp/ 自动生成绝对路径版运行配置。
