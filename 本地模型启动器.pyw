@@ -112,7 +112,6 @@ _BASALT_GROUPS = (
         ("host", "server", "监听地址 (host):", "str", None, "127.0.0.1"),
         ("port", "server", "监听端口 (port):", "int", None, "8080"),
         ("lazy", "server", "按需延迟加载 (lazy):", "tri_bool", _BASALT_TRI_CHOICES, ""),
-        ("debug", "server", "调试日志 (debug):", "tri_bool", _BASALT_TRI_CHOICES, ""),
         ("idle-unload", "models", "空闲卸载秒数 (idle-unload):", "float", None, ""),
     )),
     ("上下文、显存与 MoE 调度", (
@@ -1235,7 +1234,7 @@ API 密钥 (--api-key)： 用法参考 llama.cpp（Basalt 须由命令行追加�
 2. 模型与服务设置
 模型文件 (model) / 模型别名 (alias) / 监听地址 (host) / 监听端口 (port)： 含义与用法参考 llama.cpp 第 1 节（模型为单文件 *.basalt 包，视觉投影/Tokenizer/模板通常已内置）。
 视觉模式 (vision)： off（关闭）/ dynamic（借用专家缓存槽位编码图像，空闲不占显存）/ cpu（纯 CPU 运算，参考 llama.cpp 第 1 节 `--no-mmproj-offload`）。
-按需延迟加载 (lazy) / 调试日志 (debug)： 三态选项（留空=使用 Basalt 默认，true=显式开启，false=显式关闭）。
+按需延迟加载 (lazy)： 三态选项（留空=使用 Basalt 默认，true=显式开启，false=显式关闭）。
 空闲卸载秒数 (idle-unload)： 用法参考 llama.cpp 第 5 节空闲休眠超时，连续空闲 N 秒后卸载模型释放显存，新请求到来时重新加载。
 
 3. 上下文、显存与 MoE 调度
@@ -1553,13 +1552,6 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
                     sec[k] = _absolutize_basalt_path(sec[k], base_dir)
                 elif isinstance(sec[k], list):
                     sec[k] = [_absolutize_basalt_path(item, base_dir) if isinstance(item, str) else item for item in sec[k]]
-
-        # 若基于已有配置文件改写且未显式指定 totals-file，沿用原配置同级统计文件避免计数断裂
-        srv = runtime_cfg.setdefault("server", {})
-        if "totals-file" not in srv and disk_cfg is not None:
-            orig = os.path.abspath(self.current_config_file)
-            orig_stem = orig[:-5] if orig.lower().endswith(".json") else orig
-            srv["totals-file"] = f"{orig_stem}.totals.json"
         return runtime_cfg
 
     def _write_basalt_runtime_config(self, cfg_dict, base_dir, port, disk_cfg=None, target_path=None):
@@ -1605,6 +1597,7 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
             cmd.extend(["--api-key", api_key])
 
         extra_raw = self._get_var_str(self.basalt_cli_vars, "extra_args")
+        extras = []
         if extra_raw:
             extras = shlex.split(extra_raw, posix=(os.name != "nt"))
             if os.name == "nt":
@@ -1615,6 +1608,13 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
                     cleaned.append(tok)
                 extras = cleaned
             cmd.extend(extras)
+
+        # 默认关闭 .totals.json 统计落盘（若配置或附加 CLI 参数显式指定了 totals-file 则尊重原设置）
+        server_cfg = cfg_dict.get("server") or {}
+        has_cfg_totals = any(str(k).strip().lower().replace("_", "-") == "totals-file" for k in server_cfg)
+        has_cli_totals = any(tok == "--totals-file" or tok.startswith("--totals-file=") for tok in extras)
+        if not has_cfg_totals and not has_cli_totals:
+            cmd.extend(["--totals-file", "none"])
 
         return cmd, cfg_path, is_runtime_tmp
 
@@ -2266,7 +2266,10 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
         token = self._run_token
         is_lazy = (
             backend == "basalt"
-            and self._get_var_str(self.basalt_vars, "lazy").lower() == "true"
+            and (
+                self._get_var_str(self.basalt_vars, "lazy").lower() == "true"
+                or "--lazy" in cmd
+            )
         )
 
         threading.Thread(
@@ -2295,7 +2298,9 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
                             return
                         raw = resp.read().decode("utf-8", errors="replace")
                         data = json.loads(raw) if raw.strip() else {}
-                        if data.get("loaded") or is_lazy or (not data.get("loading") and data.get("status") == "ok"):
+                        # Basalt 在模型注册完成至 start_load() 启动的瞬间会返回 200 且 loaded=false, loading=false；
+                        # 非 lazy 模式必须等到 loaded=true 才算真正加载就绪。
+                        if data.get("loaded") is True or (is_lazy and data.get("status") == "ok"):
                             self._safe_after(0, self._on_server_ready, token)
                             return
                         pct = data.get("percent")
