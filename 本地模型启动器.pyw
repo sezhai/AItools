@@ -944,6 +944,9 @@ class LlamaLauncherApp:
         self.create_input_row(g_model, "批处理大小 (-b):", "", "b")
         self.create_input_row(g_model, "物理批处理大小 (-ub):", "", "ub")
         self.create_check_row(g_model, "禁止上下文滑动 (--no-context-shift)", False, "no_context_shift")
+        self.create_file_row(g_model, "LoRA 适配器 (--lora):", "", "lora",
+                             filetypes=[("GGUF LoRA", "*.gguf"), ("All files", "*.*")],
+                             initial_var_key="model")
 
         # --- 3. 推理/思考模式 ---
         g_reason = ttk.LabelFrame(root_panel, text="推理/思考模式")
@@ -1180,6 +1183,7 @@ MoE 显存缓存 (--moe-cache-mib) / CPU分担 (--moe-cache-cpu-share)： 在显
 张量设备覆盖 (-ot, --override-tensor)： 按正则强制指定张量存放设备（如 per_layer_token_embd=CPU 将大模型 n-gram 记忆表留在内存）。
 批处理大小 (-b / -ub)： -b 为逻辑 Batch，-ub 为物理硬件计算 Batch。
 禁止上下文滑动 (--no-context-shift)： 勾选后超长上下文将直接报错截断，禁止自动滑动窗口裁剪历史。
+LoRA 适配器 (--lora)： 外挂 LoRA 适配器（.gguf）文件路径；留空表示不加载。支持浏览选择单个文件，或手动输入英文逗号分隔的多个路径（默认权重 1.0）。
 
 3. 推理/思考模式
 推理模式 (--reasoning)： auto / on / off。
@@ -1663,6 +1667,7 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
             ("override_tensor", "-ot", False),
             ("b", "-b", False),
             ("ub", "-ub", False),
+            ("lora", "--lora", False),
             # --- 性能与内存 ---
             ("threads", "-t", False),
             ("threads_batch", "-tb", False),
@@ -2211,6 +2216,17 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
                 messagebox.showerror("文件不存在", f"指定的模型文件不存在：\n{model_path}")
                 self.enqueue_log(f"[错误] 模型文件不存在: {model_path}\n")
                 return
+
+            lora_path = self._get_str("lora")
+            if lora_path:
+                missing_lora = [
+                    p.strip() for p in lora_path.split(",")
+                    if p.strip() and not os.path.isfile(p.strip())
+                ]
+                if missing_lora:
+                    messagebox.showerror("文件不存在", f"指定的 LoRA 文件不存在：\n{missing_lora[0]}")
+                    self.enqueue_log(f"[错误] LoRA 文件不存在: {missing_lora[0]}\n")
+                    return
 
             cmd = self.build_command()
             exe_path = cmd[0]
