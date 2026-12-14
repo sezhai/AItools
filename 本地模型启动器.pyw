@@ -90,8 +90,8 @@ _ENUM_OPTIONS = {
     "ctv":              (_KV_TYPES, ""),
     "spec_type":        (
         ("", "draft-simple", "draft-mtp", "draft-eagle3", "draft-dflash",
-         "draft-dspark", "ngram-simple", "ngram-mod", "ngram-cache",
-         "ngram-map-k", "ngram-map-k4v"),
+         "draft-dflash2", "draft-dspark", "ngram-simple", "ngram-mod",
+         "ngram-cache", "ngram-map-k", "ngram-map-k4v"),
         "",
     ),
 }
@@ -228,6 +228,21 @@ def _basalt_work_dir(exe_path):
         if os.path.isdir(os.path.join(parent, "serve")):
             return parent
     return exe_dir
+
+
+def _parse_extra_cli_args(extra_raw):
+    """将附加 CLI 参数字符串拆分为参数列表；兼容 Windows 引号清洗。"""
+    if not extra_raw or not extra_raw.strip():
+        return []
+    tokens = shlex.split(extra_raw.strip(), posix=(os.name != "nt"))
+    if os.name == "nt":
+        cleaned = []
+        for tok in tokens:
+            if len(tok) >= 2 and ((tok[0] == '"' and tok[-1] == '"') or (tok[0] == "'" and tok[-1] == "'")):
+                tok = tok[1:-1]
+            cleaned.append(tok)
+        return cleaned
+    return tokens
 
 
 def _absolutize_basalt_path(val, base_dir):
@@ -991,7 +1006,7 @@ class LlamaLauncherApp:
             g_spec, "草稿模型路径 (--model-draft):", "", "draft_model",
             filetypes=[("GGUF Model", "*.gguf"), ("All files", "*.*")]
         )
-        combo_draft_ngl = self.create_combo_row(g_spec, "草稿GPU层数 (--spec-draft-ngl):",
+        combo_draft_ngl = self.create_combo_row(g_spec, "草稿GPU层数 (-ngld, --spec-draft-ngl):",
                                                 ("", "all", "99", "0"), "", "draft_ngl", readonly=False)
         entry_draft_max = self.create_input_row(g_spec, "草稿最大Tokens (--spec-draft-n-max):", "", "draft_max")
         entry_draft_p_min = self.create_input_row(g_spec, "草稿最小概率 (--spec-draft-p-min):", "", "draft_p_min")
@@ -1030,6 +1045,11 @@ class LlamaLauncherApp:
         self.create_input_row(g_sample, "存在惩罚 (--presence-penalty):", "", "presence_penalty")
         self.create_input_row(g_sample, "重复惩罚 (--repeat-penalty):", "", "repeat_penalty")
         self.create_input_row(g_sample, "随机种子 (-s, --seed):", "", "seed")
+
+        # --- 7. 高级设置 ---
+        g_adv = ttk.LabelFrame(root_panel, text="高级设置")
+        g_adv.pack(fill=tk.X, padx=5, pady=5)
+        self.create_input_row(g_adv, "附加 CLI 参数 (兜底透传):", "", "extra_args")
 
     def _build_basalt_panel(self, root_panel):
         # --- B1. Basalt 程序与命令行专属选项（不写入 config.json） ---
@@ -1212,9 +1232,9 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（留空使用引擎默认；�
 5b. 投机解码 (Speculative Decoding)
 投机解码类型 (--spec-type)：
   - draft-mtp: 多 Token 预测（如 Ornith/DeepSeek 内置头可留空草稿路径；Qwen4-35B-A3B 需在 --model-draft 指定独立 mtp-*.gguf 并设 --spec-draft-ngl all）。
-  - draft-simple / draft-eagle3 / draft-dflash: 外挂轻量小草稿模型 (--model-draft)。
+  - draft-simple / draft-eagle3 / draft-dflash / draft-dflash2: 外挂轻量小草稿模型 (--model-draft)。
   - ngram-mod / ngram-simple: 纯 CPU 零显存开销的 N-gram 自推测加速。
-草稿GPU层数 (--spec-draft-ngl)： 外挂草稿/MTP 模型卸载到 GPU 的层数（推荐填 all；内置头留空）。
+草稿GPU层数 (-ngld, --spec-draft-ngl)： 外挂草稿/MTP 模型卸载到 GPU 的层数（推荐填 all 或 99；内置头留空）。
 草稿最小概率 (--spec-draft-p-min)： 投机置信度门限（外挂小草稿建议 0.5~0.6，内置MTP/大步长建议 0.75~0.80），低于此概率提前退出，避免无效草稿拖慢速度。
 草稿最大 Tokens (--spec-draft-n-max)： 单步投机最大生成数量。
 
@@ -1224,6 +1244,9 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（留空使用引擎默认；�
 存在惩罚 (--presence-penalty)： 对已出现过的 Token 施加固定惩罚，抑制思考循环与主题复读（通常设 0.0~1.5）。
 重复惩罚 (--repeat-penalty)： 传统乘除式重复抑制系数（1.00 表示关闭，Qwen 建议保持 1.00）。
 随机种子 (-s, --seed)： 固定随机数种子以复现结果（-1 表示每次随机）。
+
+7. 高级设置
+附加 CLI 参数 (兜底透传)： 直接向 llama-server 追加未在界面列出的命令行选项（如新增参数或实验性开关），按空格拆分并支持引号，追加于命令末尾。
 
 === 第二部分：Basalt 模式使用说明 (v2) ===
 直接读写标准 Basalt v2 配置 JSON (version: 2, models[], engine{}, server{})，并以：
@@ -1601,16 +1624,8 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
             cmd.extend(["--api-key", api_key])
 
         extra_raw = self._get_var_str(self.basalt_cli_vars, "extra_args")
-        extras = []
-        if extra_raw:
-            extras = shlex.split(extra_raw, posix=(os.name != "nt"))
-            if os.name == "nt":
-                cleaned = []
-                for tok in extras:
-                    if len(tok) >= 2 and ((tok[0] == '"' and tok[-1] == '"') or (tok[0] == "'" and tok[-1] == "'")):
-                        tok = tok[1:-1]
-                    cleaned.append(tok)
-                extras = cleaned
+        extras = _parse_extra_cli_args(extra_raw)
+        if extras:
             cmd.extend(extras)
 
         # 默认关闭 .totals.json 统计落盘（若配置或附加 CLI 参数显式指定了 totals-file 则尊重原设置）
@@ -1744,6 +1759,10 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
             cmd.append("--no-kv-offload")
         if "jinja" in self.vars:
             cmd.append("--jinja" if self.vars["jinja"].get() else "--no-jinja")
+
+        extras = _parse_extra_cli_args(self._get_str("extra_args"))
+        if extras:
+            cmd.extend(extras)
 
         return cmd
 
@@ -2228,7 +2247,12 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
                     self.enqueue_log(f"[错误] LoRA 文件不存在: {missing_lora[0]}\n")
                     return
 
-            cmd = self.build_command()
+            try:
+                cmd = self.build_command()
+            except ValueError as e:
+                messagebox.showerror("参数格式错误", f"附加 CLI 参数解析失败：\n{str(e)}")
+                self.enqueue_log(f"[错误] 附加 CLI 参数解析失败: {str(e)}\n")
+                return
             exe_path = cmd[0]
             if not os.path.isfile(exe_path):
                 messagebox.showerror(
