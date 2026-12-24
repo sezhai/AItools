@@ -96,6 +96,47 @@ _ENUM_OPTIONS = {
     ),
 }
 
+# llama.cpp 最新上游默认值提示（仅在面板右侧灰字展示；留空表示省略 CLI 参数、由 llama-server 采用默认）
+_LLAMA_DEFAULT_HINTS = {
+    "alias": "默认文件名",
+    "port": "默认 9931",
+    "ctx": "默认 0",
+    "image_min_tokens": "随模型",
+    "image_max_tokens": "随模型",
+    "ngl": "默认 auto",
+    "ncmoe": "默认 0",
+    "moe_cache_mib": "默认 0",
+    "moe_cache_cpu_share": "默认 0",
+    "b": "默认 2048",
+    "ub": "默认 512",
+    "reasoning": "默认 auto",
+    "reasoning_effort": "随模型",
+    "reasoning_format": "默认 auto",
+    "threads": "默认自动",
+    "threads_batch": "同 -t",
+    "fa": "默认 auto",
+    "ctk": "默认 f16",
+    "ctv": "默认 f16",
+    "load_mode": "默认 auto",
+    "lazy_mode": "默认 auto",
+    "cache_ram": "默认 8192",
+    "ctx_checkpoints": "默认 32",
+    "np": "默认 1",
+    "sleep_idle_seconds": "默认 -1",
+    "spec_type": "默认关闭",
+    "draft_ngl": "默认 auto",
+    "draft_max": "默认 3",
+    "draft_p_min": "默认 0",
+    "n_predict": "默认 -1",
+    "temp": "默认 0.8",
+    "top_p": "默认 0.95",
+    "top_k": "默认 40",
+    "min_p": "默认 0.05",
+    "presence_penalty": "默认 0",
+    "repeat_penalty": "默认 1",
+    "seed": "默认随机",
+}
+
 # ====== Basalt v2 精简 Schema ======
 # 每个字段元组: (key, default_section, label, kind, choices_or_filetypes, default)
 # default_section: "server" | "models" | "engine"
@@ -105,41 +146,53 @@ _BASALT_REASON_EFFORT = ("", "none", "low", "medium", "high", "xhigh", "max")
 _BASALT_TRI_CHOICES = ("", "true", "false")
 
 _BASALT_GROUPS = (
-    ("模型与服务设置", (
+    ("基础设置 (必填)", (
         ("model", "models", "模型文件 (model, *.basalt):", "file", [("Basalt Model", "*.basalt"), ("All files", "*.*")], ""),
-        ("alias", "models", "模型别名 (alias):", "str", None, ""),
         ("vision", "models", "视觉模式 (vision):", "combo", ("", "off", "dynamic", "cpu"), ""),
+        ("alias", "models", "模型别名 (alias):", "str", None, ""),
         ("host", "server", "监听地址 (host):", "str", None, "127.0.0.1"),
         ("port", "server", "监听端口 (port):", "int", None, "8080"),
-        ("lazy", "server", "按需延迟加载 (lazy):", "tri_bool", _BASALT_TRI_CHOICES, ""),
-        ("idle-unload", "models", "空闲卸载秒数 (idle-unload):", "float", None, ""),
     )),
-    ("上下文、显存与 MoE 调度", (
+    ("模型参数", (
         ("max-context", "models", "上下文长度 (max-context):", "combo", _BASALT_CTX_CHOICES, ""),
-        ("kv", "models", "KV Cache 精度 (kv):", "combo", _BASALT_KV_CHOICES, ""),
-        ("vram-reserve-mib", "engine", "显存预留 (vram-reserve-mib):", "int", None, ""),
         ("expert-cache", "engine", "显存专家槽位数 (expert-cache):", "combo", ("", "auto"), ""),
-        ("ram-reserve-mib", "engine", "内存预留 (ram-reserve-mib):", "int", None, ""),
+        ("mmap-experts", "engine", "专家文件映射 (mmap-experts):", "tri_bool", _BASALT_TRI_CHOICES, ""),
         ("resident-budget-gib", "engine", "常驻内存上限 (resident-budget-gib):", "float", None, ""),
-        ("checkpoint-pool-mib", "engine", "检查点池 (checkpoint-pool-mib):", "int", None, ""),
-        ("ple-io", "engine", "N-gram 读取 (ple-io):", "combo_ro", ("", "direct", "ram"), ""),
         ("expert-profile", "engine", "专家热点配置 (expert-profile):", "file", [("Expert Profile", "*.prof"), ("All files", "*.*")], ""),
         ("expert-profile-save", "engine", "热点保存路径 (expert-profile-save):", "str", None, ""),
-        ("max-running", "models", "并发槽位数 (max-running):", "int", None, ""),
-        ("kv-pool", "models", "KV 池共享 (kv-pool):", "tri_bool", _BASALT_TRI_CHOICES, ""),
+        ("ple-io", "engine", "N-gram 读取 (ple-io):", "combo_ro", ("", "direct", "ram"), ""),
     )),
-    ("推理与投机解码", (
+    ("推理/思考模式", (
         ("reasoning-effort", "models", "思考力度 (reasoning-effort):", "combo_ro", _BASALT_REASON_EFFORT, ""),
         ("reasoning-budget-tokens", "models", "思考预算 (reasoning-budget-tokens):", "int", None, ""),
         ("thinking-loop-tokens", "models", "循环截断 (thinking-loop-tokens):", "int", None, ""),
+    )),
+    ("性能与内存", (
+        ("kv", "models", "KV Cache 精度 (kv):", "combo", _BASALT_KV_CHOICES, ""),
+        ("kv-pool", "models", "KV 池共享 (kv-pool):", "combo", ("", "true", "false", "full"), ""),
+        ("vram-reserve-mib", "engine", "显存预留 (vram-reserve-mib):", "int", None, ""),
+        ("ram-reserve-mib", "engine", "内存预留 (ram-reserve-mib):", "int", None, ""),
+        ("lazy", "server", "按需延迟加载 (lazy):", "tri_bool", _BASALT_TRI_CHOICES, ""),
+        ("checkpoint-pool-mib", "engine", "检查点池 (checkpoint-pool-mib):", "int", None, ""),
+        ("conversation-cache-mib", "engine", "会话 RAM 缓存 (conversation-cache-mib):", "int", None, ""),
+        ("conversation-cache-disk-mib", "engine", "会话磁盘缓存 (conversation-cache-disk-mib):", "int", None, ""),
+        ("conversation-cache-dir", "engine", "会话缓存目录 (conversation-cache-dir):", "dir", None, ""),
+    )),
+    ("请求控制", (
+        ("max-running", "models", "并发槽位数 (max-running):", "int", None, ""),
+        ("idle-unload", "models", "空闲卸载秒数 (idle-unload):", "float", None, ""),
+    )),
+    ("投机解码", (
+        ("drafter", "engine", "草稿器类型 (drafter):", "combo", ("", "dflash2", "mtp", "dspark"), ""),
         ("spec", "engine", "投机验证窗口 (spec):", "int", None, ""),
-        ("drafter", "engine", "草稿器类型 (drafter):", "combo_ro", ("", "dflash2", "mtp"), ""),
     )),
     ("采样设置", (
         ("temperature", "models", "温度 (temperature):", "float", None, ""),
         ("top-p", "models", "Top-P (top-p):", "float", None, ""),
         ("top-k", "models", "Top-K (top-k):", "int", None, ""),
         ("min-p", "models", "Min-P (min-p):", "float", None, ""),
+        ("presence-penalty", "models", "存在惩罚 (presence-penalty):", "float", None, ""),
+        ("repetition-penalty", "models", "重复惩罚 (repetition-penalty):", "float", None, ""),
         ("seed", "models", "随机种子 (seed):", "int", None, ""),
     )),
 )
@@ -148,6 +201,39 @@ _BASALT_SPEC_MAP = {
     spec[0]: spec
     for _, fields in _BASALT_GROUPS
     for spec in fields
+}
+
+# Basalt 官方默认值提示（仅在面板右侧灰字展示；留空表示省略键名、由引擎/模型包采用默认，不写入 JSON）
+_BASALT_DEFAULT_HINTS = {
+    "vision": "默认 off",
+    "port": "默认 8080",
+    "max-context": "随模型",
+    "expert-cache": "默认 auto",
+    "mmap-experts": "默认 false",
+    "resident-budget-gib": "默认自动",
+    "ple-io": "默认 direct",
+    "reasoning-effort": "随模型",
+    "reasoning-budget-tokens": "默认不限",
+    "thinking-loop-tokens": "默认 256",
+    "kv": "随模型",
+    "kv-pool": "默认 true",
+    "vram-reserve-mib": "随模型",
+    "ram-reserve-mib": "默认 2048",
+    "lazy": "默认 false",
+    "checkpoint-pool-mib": "默认 4096",
+    "conversation-cache-mib": "默认 0",
+    "conversation-cache-disk-mib": "默认 0",
+    "max-running": "默认 1",
+    "idle-unload": "默认 off",
+    "drafter": "随模型",
+    "spec": "随模型",
+    "temperature": "随模型",
+    "top-p": "随模型",
+    "top-k": "随模型",
+    "min-p": "默认 0",
+    "presence-penalty": "默认 0",
+    "repetition-penalty": "默认 1",
+    "seed": "默认随机",
 }
 
 # 随 Basalt 运行时写入 tmp/ 时需基于原配置目录转绝对路径的键
@@ -183,10 +269,23 @@ def _basalt_parse_value(raw_val, kind, key=None):
     if kind == "int":
         return int(text)
     if kind == "float":
+        if key == "idle-unload" and text.lower() == "off":
+            return "off"
         val = float(text)
         return int(val) if val.is_integer() and "." not in text else val
     if kind == "combo":
-        if key not in ("vision", "kv"):
+        if key == "kv-pool":
+            low = text.lower()
+            if low == "true":
+                return True
+            if low == "false":
+                return False
+            if low == "full":
+                return "full"
+            if text.isdigit():
+                return int(text)
+            return text
+        if key not in ("vision", "kv", "drafter"):
             if text.isdigit() or (text.startswith("-") and text[1:].isdigit()):
                 return int(text)
         return text
@@ -199,6 +298,8 @@ def _basalt_format_value(val, kind):
         return ""
     if kind == "tri_bool":
         return "true" if _to_bool(val) else "false"
+    if isinstance(val, bool):
+        return "true" if val else "false"
     if isinstance(val, list):
         return ",".join(str(x) for x in val)
     return str(val)
@@ -562,7 +663,7 @@ class SystemMonitor:
 
 
 class LlamaLauncherApp:
-    _LABEL_WIDTH = 34
+    _LABEL_WIDTH = 38
     _BROWSE_BTN_WIDTH = 9
 
     def __init__(self, root, load_initial=True):
@@ -605,6 +706,7 @@ class LlamaLauncherApp:
         self.basalt_config_file = "basalt_config.json"
         self.current_config_file = self.llama_config_file
         self.monitor = SystemMonitor()
+        self._right_col_width, self._right_btn_height = self._measure_right_col_metrics()
 
         self.setup_ui()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -733,30 +835,71 @@ class LlamaLauncherApp:
         dmap[var_key] = default_val
         return var
 
-    def create_input_row(self, parent, label_text, default_val, var_key,
-                         target_vars=None, target_defaults=None):
+    def _measure_right_col_metrics(self):
+        """动态测量右侧按钮列与双端默认值提示的最大像素宽/高，确保所有输入框与模型文件选择框严格等宽。"""
+        probe = ttk.Frame(self.root)
+        btn = ttk.Button(probe, text="选择目录...", width=self._BROWSE_BTN_WIDTH)
+        btn.pack()
+        hint_lbls = []
+        all_hints = set(_BASALT_DEFAULT_HINTS.values()) | set(_LLAMA_DEFAULT_HINTS.values())
+        for text in all_hints:
+            if text:
+                lbl = ttk.Label(probe, text=text)
+                lbl.pack()
+                hint_lbls.append(lbl)
+        probe.update_idletasks()
+        col_w = max([btn.winfo_reqwidth()] + [lbl.winfo_reqwidth() for lbl in hint_lbls])
+        btn_h = btn.winfo_reqheight()
+        probe.destroy()
+        return col_w, btn_h
+
+    def _create_labeled_row(self, parent, label_text, default_val, var_key,
+                            target_vars=None, target_defaults=None):
+        """生成 标签 + 字符串变量 公共骨架，返回 (frame, var)。"""
         frame = ttk.Frame(parent)
         frame.pack(fill=tk.X, padx=5, pady=2)
         ttk.Label(frame, text=label_text, width=self._LABEL_WIDTH, anchor=tk.W).pack(side=tk.LEFT, padx=(0, 5))
         var = self._register_var(var_key, tk.StringVar(value=default_val), default_val, target_vars, target_defaults)
+        return frame, var
+
+    def _pack_right_button(self, parent, text, command):
+        slot = ttk.Frame(parent, width=self._right_col_width, height=self._right_btn_height)
+        slot.pack_propagate(False)
+        slot.pack(side=tk.LEFT)
+        btn = ttk.Button(slot, text=text, command=command)
+        btn.pack(fill=tk.BOTH, expand=True)
+        return btn
+
+    def _pack_hint_slot(self, parent, hint):
+        slot = ttk.Frame(parent, width=self._right_col_width, height=1)
+        slot.pack_propagate(False)
+        slot.pack(side=tk.LEFT, fill=tk.Y)
+        ttk.Label(slot, text=hint, anchor=tk.W, foreground="#777777").pack(fill=tk.BOTH, expand=True)
+
+    def create_input_row(self, parent, label_text, default_val, var_key,
+                         target_vars=None, target_defaults=None, hint=None):
+        frame, var = self._create_labeled_row(parent, label_text, default_val, var_key, target_vars, target_defaults)
         entry = ttk.Entry(frame, textvariable=var, width=16)
-        entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5) if hint is not None else 0)
+        if hint is not None:
+            self._pack_hint_slot(frame, hint)
         return entry
 
     def create_combo_row(self, parent, label_text, values, default_val, var_key, readonly=False,
-                         target_vars=None, target_defaults=None):
-        frame = ttk.Frame(parent)
-        frame.pack(fill=tk.X, padx=5, pady=2)
-        ttk.Label(frame, text=label_text, width=self._LABEL_WIDTH, anchor=tk.W).pack(side=tk.LEFT, padx=(0, 5))
-        var = self._register_var(var_key, tk.StringVar(value=default_val), default_val, target_vars, target_defaults)
+                         target_vars=None, target_defaults=None, hint=None):
+        frame, var = self._create_labeled_row(parent, label_text, default_val, var_key, target_vars, target_defaults)
         cb = ttk.Combobox(frame, textvariable=var, values=list(values), width=16,
                           state="readonly" if readonly else "normal")
-        cb.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        cb.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5) if hint is not None else 0)
+        if hint is not None:
+            self._pack_hint_slot(frame, hint)
         return cb
 
-    def create_enum_row(self, parent, label_text, var_key, readonly=True):
+    def create_enum_row(self, parent, label_text, var_key, readonly=True, hint=None):
         values, default_val = _ENUM_OPTIONS[var_key]
-        return self.create_combo_row(parent, label_text, values, default_val, var_key, readonly=readonly)
+        if hint is None:
+            hint = _LLAMA_DEFAULT_HINTS.get(var_key, "")
+        return self.create_combo_row(parent, label_text, values, default_val, var_key, readonly=readonly, hint=hint)
 
     def create_check_row(self, parent, label_text, default_val, var_key,
                          target_vars=None, target_defaults=None):
@@ -771,11 +914,7 @@ class LlamaLauncherApp:
                         filetypes=(("All files", "*.*"),), initial_var_key=None,
                         target_vars=None, target_defaults=None, initial_var_map=None, on_picked=None):
         """生成 文件路径 + 浏览按钮 的行；返回 (entry, browse_button)"""
-        frame = ttk.Frame(parent)
-        frame.pack(fill=tk.X, padx=5, pady=2)
-        ttk.Label(frame, text=label_text, width=self._LABEL_WIDTH, anchor=tk.W).pack(side=tk.LEFT, padx=(0, 5))
-        var = self._register_var(var_key, tk.StringVar(value=default_val), default_val, target_vars, target_defaults)
-
+        frame, var = self._create_labeled_row(parent, label_text, default_val, var_key, target_vars, target_defaults)
         entry = ttk.Entry(frame, textvariable=var, width=15)
         entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
 
@@ -793,17 +932,12 @@ class LlamaLauncherApp:
                 if on_picked is not None:
                     on_picked(filepath)
 
-        btn = ttk.Button(frame, text="浏览...", command=browse_file, width=self._BROWSE_BTN_WIDTH)
-        btn.pack(side=tk.LEFT)
+        btn = self._pack_right_button(frame, "浏览...", browse_file)
         return entry, btn
 
     def create_dir_row(self, parent, label_text, default_val, var_key,
                        target_vars=None, target_defaults=None):
-        frame = ttk.Frame(parent)
-        frame.pack(fill=tk.X, padx=5, pady=2)
-        ttk.Label(frame, text=label_text, width=self._LABEL_WIDTH, anchor=tk.W).pack(side=tk.LEFT, padx=(0, 5))
-        var = self._register_var(var_key, tk.StringVar(value=default_val), default_val, target_vars, target_defaults)
-
+        frame, var = self._create_labeled_row(parent, label_text, default_val, var_key, target_vars, target_defaults)
         entry = ttk.Entry(frame, textvariable=var, width=15)
         entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
 
@@ -813,7 +947,7 @@ class LlamaLauncherApp:
             if dirpath:
                 var.set(dirpath)
 
-        ttk.Button(frame, text="选择目录...", command=browse_dir, width=self._BROWSE_BTN_WIDTH).pack(side=tk.LEFT)
+        self._pack_right_button(frame, "选择目录...", browse_dir)
 
     def _build_basalt_spec_rows(self, parent, fields, vmap, dmap):
         def _on_basalt_model_picked(filepath):
@@ -822,12 +956,16 @@ class LlamaLauncherApp:
                 alias_var.set(os.path.splitext(os.path.basename(filepath))[0])
 
         for key, _sec, label, kind, extra, default in fields:
+            hint = _BASALT_DEFAULT_HINTS.get(key, "")
             if kind in ("tri_bool", "combo_ro"):
                 self.create_combo_row(parent, label, extra or (), default, key, readonly=True,
-                                      target_vars=vmap, target_defaults=dmap)
+                                      target_vars=vmap, target_defaults=dmap, hint=hint)
             elif kind == "combo":
                 self.create_combo_row(parent, label, extra or (), default, key, readonly=False,
-                                      target_vars=vmap, target_defaults=dmap)
+                                      target_vars=vmap, target_defaults=dmap, hint=hint)
+            elif kind == "dir":
+                self.create_dir_row(parent, label, default, key,
+                                    target_vars=vmap, target_defaults=dmap)
             elif kind == "file":
                 self.create_file_row(parent, label, default, key,
                                      filetypes=extra or [("All files", "*.*")],
@@ -837,7 +975,7 @@ class LlamaLauncherApp:
                                      on_picked=_on_basalt_model_picked if key == "model" else None)
             else:
                 self.create_input_row(parent, label, default, key,
-                                      target_vars=vmap, target_defaults=dmap)
+                                      target_vars=vmap, target_defaults=dmap, hint=hint)
 
     def _set_backend_switch_enabled(self, enabled):
         state = "normal" if enabled else "disabled"
@@ -927,25 +1065,25 @@ class LlamaLauncherApp:
                              filetypes=[("GGUF Projector", "*.gguf"), ("All files", "*.*")],
                              initial_var_key="model")
         self.create_check_row(g_basic, "视觉模型交由CPU处理 (--no-mmproj-offload)", False, "no_mmproj_offload")
-        self.create_input_row(g_basic, "模型别名 (-a, --alias):", "", "alias")
-        self.create_input_row(g_basic, "API 密钥 (--api-key):", "", "api_key")
-        self.create_input_row(g_basic, "监听地址 (--host):", "127.0.0.1", "host")
-        self.create_input_row(g_basic, "监听端口 (--port):", "8080", "port")
+        self.create_input_row(g_basic, "模型别名 (-a, --alias):", "", "alias", hint=_LLAMA_DEFAULT_HINTS["alias"])
+        self.create_input_row(g_basic, "API 密钥 (--api-key):", "", "api_key", hint="")
+        self.create_input_row(g_basic, "监听地址 (--host):", "127.0.0.1", "host", hint="")
+        self.create_input_row(g_basic, "监听端口 (--port):", "9931", "port", hint=_LLAMA_DEFAULT_HINTS["port"])
 
         # --- 2. 模型参数 ---
         g_model = ttk.LabelFrame(root_panel, text="模型参数")
         g_model.pack(fill=tk.X, padx=5, pady=5)
         self.create_combo_row(g_model, "上下文长度 (-c, --ctx-size):",
                               ("", "16384", "24576", "32768", "65536", "81920", "98304", "131072", "262144"),
-                              "", "ctx")
-        self.create_input_row(g_model, "图像最小Tokens (--image-min-tokens):", "", "image_min_tokens")
-        self.create_input_row(g_model, "图像最大Tokens (--image-max-tokens):", "", "image_max_tokens")
-        self.create_input_row(g_model, "GPU加速层数 (-ngl):", "", "ngl")
+                              "", "ctx", hint=_LLAMA_DEFAULT_HINTS["ctx"])
+        self.create_input_row(g_model, "图像最小Tokens (--image-min-tokens):", "", "image_min_tokens", hint=_LLAMA_DEFAULT_HINTS["image_min_tokens"])
+        self.create_input_row(g_model, "图像最大Tokens (--image-max-tokens):", "", "image_max_tokens", hint=_LLAMA_DEFAULT_HINTS["image_max_tokens"])
+        self.create_input_row(g_model, "GPU加速层数 (-ngl):", "", "ngl", hint=_LLAMA_DEFAULT_HINTS["ngl"])
         self.create_check_row(g_model, "全量 MoE 专家置内存 (-cmoe)", False, "cmoe")
-        entry_ncmoe = self.create_input_row(g_model, "CPU MoE专家层数 (-ncmoe):", "", "ncmoe")
-        self.create_input_row(g_model, "MoE 显存缓存 (--moe-cache-mib):", "", "moe_cache_mib")
-        self.create_input_row(g_model, "MoE CPU分担 (--moe-cache-cpu-share):", "", "moe_cache_cpu_share")
-        self.create_input_row(g_model, "张量设备覆盖 (-ot, --override-tensor):", "", "override_tensor")
+        entry_ncmoe = self.create_input_row(g_model, "CPU MoE专家层数 (-ncmoe):", "", "ncmoe", hint=_LLAMA_DEFAULT_HINTS["ncmoe"])
+        self.create_input_row(g_model, "MoE 显存缓存 (--moe-cache-mib):", "", "moe_cache_mib", hint=_LLAMA_DEFAULT_HINTS["moe_cache_mib"])
+        self.create_input_row(g_model, "MoE CPU分担 (--moe-cache-cpu-share):", "", "moe_cache_cpu_share", hint=_LLAMA_DEFAULT_HINTS["moe_cache_cpu_share"])
+        self.create_input_row(g_model, "张量设备覆盖 (-ot, --override-tensor):", "", "override_tensor", hint="")
 
         def _update_moe_state(*_):
             state = "disabled" if self.vars["cmoe"].get() else "normal"
@@ -956,8 +1094,8 @@ class LlamaLauncherApp:
 
         self.vars["cmoe"].trace_add("write", _update_moe_state)
         _update_moe_state()
-        self.create_input_row(g_model, "批处理大小 (-b):", "", "b")
-        self.create_input_row(g_model, "物理批处理大小 (-ub):", "", "ub")
+        self.create_input_row(g_model, "批处理大小 (-b):", "", "b", hint=_LLAMA_DEFAULT_HINTS["b"])
+        self.create_input_row(g_model, "物理批处理大小 (-ub):", "", "ub", hint=_LLAMA_DEFAULT_HINTS["ub"])
         self.create_check_row(g_model, "禁止上下文滑动 (--no-context-shift)", False, "no_context_shift")
         self.create_file_row(g_model, "LoRA 适配器 (--lora):", "", "lora",
                              filetypes=[("GGUF LoRA", "*.gguf"), ("All files", "*.*")],
@@ -974,28 +1112,28 @@ class LlamaLauncherApp:
         # --- 4. 性能与内存 ---
         g_perf = ttk.LabelFrame(root_panel, text="性能与内存")
         g_perf.pack(fill=tk.X, padx=5, pady=5)
-        self.create_input_row(g_perf, "CPU线程数 (-t):", "", "threads")
-        self.create_input_row(g_perf, "批处理线程数 (-tb):", "", "threads_batch")
+        self.create_input_row(g_perf, "CPU线程数 (-t):", "", "threads", hint=_LLAMA_DEFAULT_HINTS["threads"])
+        self.create_input_row(g_perf, "批处理线程数 (-tb):", "", "threads_batch", hint=_LLAMA_DEFAULT_HINTS["threads_batch"])
         self.create_enum_row(g_perf, "Flash Attention (-fa):", "fa")
         self.create_enum_row(g_perf, "KV Cache 类型 K (-ctk):", "ctk")
         self.create_enum_row(g_perf, "KV Cache 类型 V (-ctv):", "ctv")
         self.create_check_row(g_perf, "优化/卸载KV缓存 (-kvo)", True, "kvo")
         self.create_enum_row(g_perf, "加载模式 (-lm, --load-mode):", "load_mode")
         self.create_enum_row(g_perf, "按需延迟加载 (-lzm, --lazy-mode):", "lazy_mode")
-        self.create_input_row(g_perf, "缓存 RAM 限制 (--cache-ram):", "", "cache_ram")
-        self.create_input_row(g_perf, "上下文检查点 (--ctx-checkpoints):", "", "ctx_checkpoints")
+        self.create_input_row(g_perf, "缓存 RAM 限制 (--cache-ram):", "", "cache_ram", hint=_LLAMA_DEFAULT_HINTS["cache_ram"])
+        self.create_input_row(g_perf, "上下文检查点 (--ctx-checkpoints):", "", "ctx_checkpoints", hint=_LLAMA_DEFAULT_HINTS["ctx_checkpoints"])
 
         # --- 5. 请求控制与模板 ---
         g_req = ttk.LabelFrame(root_panel, text="请求控制与模板")
         g_req.pack(fill=tk.X, padx=5, pady=5)
-        self.create_input_row(g_req, "并发槽位数 (-np, --parallel):", "", "np")
-        self.create_input_row(g_req, "空闲休眠超时 (--sleep-idle-seconds):", "", "sleep_idle_seconds")
+        self.create_input_row(g_req, "并发槽位数 (-np, --parallel):", "", "np", hint=_LLAMA_DEFAULT_HINTS["np"])
+        self.create_input_row(g_req, "空闲休眠超时 (--sleep-idle-seconds):", "", "sleep_idle_seconds", hint=_LLAMA_DEFAULT_HINTS["sleep_idle_seconds"])
         self.create_check_row(g_req, "启用向量嵌入 (--embedding)", False, "embedding")
         self.create_check_row(g_req, "启用重排序 (--reranking)", False, "reranking")
         self.create_check_row(g_req, "使用 Jinja 模板 (--jinja)", True, "jinja")
         self.create_file_row(g_req, "外部模板文件 (--chat-template-file):", "", "chat_template_file",
                              filetypes=[("Jinja Template", "*.jinja;*.jinja2;*.j2"), ("All files", "*.*")])
-        self.create_input_row(g_req, "模板附加参数 (--chat-template-kwargs):", "", "kwargs")
+        self.create_input_row(g_req, "模板附加参数 (--chat-template-kwargs):", "", "kwargs", hint="")
 
         # --- 5b. 投机解码 ---
         g_spec = ttk.LabelFrame(root_panel, text="投机解码")
@@ -1007,9 +1145,12 @@ class LlamaLauncherApp:
             filetypes=[("GGUF Model", "*.gguf"), ("All files", "*.*")]
         )
         combo_draft_ngl = self.create_combo_row(g_spec, "草稿GPU层数 (-ngld, --spec-draft-ngl):",
-                                                ("", "all", "99", "0"), "", "draft_ngl", readonly=False)
-        entry_draft_max = self.create_input_row(g_spec, "草稿最大Tokens (--spec-draft-n-max):", "", "draft_max")
-        entry_draft_p_min = self.create_input_row(g_spec, "草稿最小概率 (--spec-draft-p-min):", "", "draft_p_min")
+                                                ("", "all", "99", "0"), "", "draft_ngl", readonly=False,
+                                                hint=_LLAMA_DEFAULT_HINTS["draft_ngl"])
+        entry_draft_max = self.create_input_row(g_spec, "草稿最大Tokens (--spec-draft-n-max):", "", "draft_max",
+                                                hint=_LLAMA_DEFAULT_HINTS["draft_max"])
+        entry_draft_p_min = self.create_input_row(g_spec, "草稿最小概率 (--spec-draft-p-min):", "", "draft_p_min",
+                                                  hint=_LLAMA_DEFAULT_HINTS["draft_p_min"])
 
         self._ext_draft_widgets = (entry_draft_model, btn_draft_model, combo_draft_ngl)
         self._general_spec_entries = (entry_draft_max, entry_draft_p_min)
@@ -1037,36 +1178,49 @@ class LlamaLauncherApp:
         # --- 6. 采样设置 ---
         g_sample = ttk.LabelFrame(root_panel, text="采样设置")
         g_sample.pack(fill=tk.X, padx=5, pady=5)
-        self.create_input_row(g_sample, "最大生成数 (-n, --n-predict):", "", "n_predict")
-        self.create_input_row(g_sample, "温度 (--temp):", "", "temp")
-        self.create_input_row(g_sample, "Top-P采样 (--top-p):", "", "top_p")
-        self.create_input_row(g_sample, "Top-K采样 (--top-k):", "", "top_k")
-        self.create_input_row(g_sample, "最小概率 (--min-p):", "", "min_p")
-        self.create_input_row(g_sample, "存在惩罚 (--presence-penalty):", "", "presence_penalty")
-        self.create_input_row(g_sample, "重复惩罚 (--repeat-penalty):", "", "repeat_penalty")
-        self.create_input_row(g_sample, "随机种子 (-s, --seed):", "", "seed")
+        self.create_input_row(g_sample, "最大生成数 (-n, --n-predict):", "", "n_predict", hint=_LLAMA_DEFAULT_HINTS["n_predict"])
+        self.create_input_row(g_sample, "温度 (--temp):", "", "temp", hint=_LLAMA_DEFAULT_HINTS["temp"])
+        self.create_input_row(g_sample, "Top-P采样 (--top-p):", "", "top_p", hint=_LLAMA_DEFAULT_HINTS["top_p"])
+        self.create_input_row(g_sample, "Top-K采样 (--top-k):", "", "top_k", hint=_LLAMA_DEFAULT_HINTS["top_k"])
+        self.create_input_row(g_sample, "最小概率 (--min-p):", "", "min_p", hint=_LLAMA_DEFAULT_HINTS["min_p"])
+        self.create_input_row(g_sample, "存在惩罚 (--presence-penalty):", "", "presence_penalty", hint=_LLAMA_DEFAULT_HINTS["presence_penalty"])
+        self.create_input_row(g_sample, "重复惩罚 (--repeat-penalty):", "", "repeat_penalty", hint=_LLAMA_DEFAULT_HINTS["repeat_penalty"])
+        self.create_input_row(g_sample, "随机种子 (-s, --seed):", "", "seed", hint=_LLAMA_DEFAULT_HINTS["seed"])
 
         # --- 7. 高级设置 ---
         g_adv = ttk.LabelFrame(root_panel, text="高级设置")
         g_adv.pack(fill=tk.X, padx=5, pady=5)
-        self.create_input_row(g_adv, "附加 CLI 参数 (兜底透传):", "", "extra_args")
+        self.create_input_row(g_adv, "附加 CLI 参数 (兜底透传):", "", "extra_args", hint="")
 
     def _build_basalt_panel(self, root_panel):
-        # --- B1. Basalt 程序与命令行专属选项（不写入 config.json） ---
-        g_cli = ttk.LabelFrame(root_panel, text="Basalt 程序与命令行专属 (不写入 config.json)")
-        g_cli.pack(fill=tk.X, padx=5, pady=5)
-        self.create_dir_row(g_cli, "Basalt 根目录 / bin 目录:", "", "basalt_dir",
-                            target_vars=self.basalt_cli_vars, target_defaults=self._basalt_cli_defaults)
-        self.create_input_row(g_cli, "API 密钥 (--api-key, CLI):", "", "api_key",
-                              target_vars=self.basalt_cli_vars, target_defaults=self._basalt_cli_defaults)
-        self.create_input_row(g_cli, "附加 CLI 参数 (兜底透传):", "", "extra_args",
-                              target_vars=self.basalt_cli_vars, target_defaults=self._basalt_cli_defaults)
+        # 分组顺序严格对齐 llama.cpp：CLI 专属项归入对应组，仍不写入 config.json
+        groups_by_title = {title: fields for title, fields in _BASALT_GROUPS}
 
-        # --- B2. Basalt 核心配置组 ---
+        # --- 1. 基础设置 (必填) ---
+        g_basic = ttk.LabelFrame(root_panel, text="基础设置 (必填)")
+        g_basic.pack(fill=tk.X, padx=5, pady=5)
+        self.create_dir_row(g_basic, "Basalt 目录 (CLI, 不写入 JSON):", "", "basalt_dir",
+                            target_vars=self.basalt_cli_vars, target_defaults=self._basalt_cli_defaults)
+        basic_fields = groups_by_title["基础设置 (必填)"]
+        # 顺序对齐 llama.cpp: model -> vision -> alias -> api_key(CLI) -> host -> port
+        self._build_basalt_spec_rows(g_basic, basic_fields[:3], self.basalt_vars, self._basalt_defaults)
+        self.create_input_row(g_basic, "API 密钥 (--api-key, CLI):", "", "api_key",
+                              target_vars=self.basalt_cli_vars, target_defaults=self._basalt_cli_defaults, hint="")
+        self._build_basalt_spec_rows(g_basic, basic_fields[3:], self.basalt_vars, self._basalt_defaults)
+
+        # --- 2~7. 其余核心配置组（与 llama.cpp 同序） ---
         for title, fields in _BASALT_GROUPS:
+            if title == "基础设置 (必填)":
+                continue
             grp = ttk.LabelFrame(root_panel, text=title)
             grp.pack(fill=tk.X, padx=5, pady=5)
             self._build_basalt_spec_rows(grp, fields, self.basalt_vars, self._basalt_defaults)
+
+        # --- 8. 高级设置 ---
+        g_adv = ttk.LabelFrame(root_panel, text="高级设置")
+        g_adv.pack(fill=tk.X, padx=5, pady=5)
+        self.create_input_row(g_adv, "附加 CLI 参数 (兜底透传):", "", "extra_args",
+                              target_vars=self.basalt_cli_vars, target_defaults=self._basalt_cli_defaults, hint="")
 
     def build_right_panel(self):
         top_frame = ttk.Frame(self.right_frame)
@@ -1183,6 +1337,7 @@ class LlamaLauncherApp:
 - 打开配置文件时自动识别 JSON 结构：含 "version": 2 或 "models" 数组自动切换到 Basalt 模式；旧版扁平 JSON 自动切回 llama.cpp 模式。
 
 === 第一部分：llama.cpp 启动器 使用指南 (最新版规范) ===
+提示：输入框保持留空时不传对应 CLI 参数，由 llama-server 采用右侧灰字所示最新上游默认（-c 的 0 表示从模型读取；-1 表示关闭/不限/自动）。
 
 1. 基础设置 (必填)
 llama.cpp 所在目录： 存放 llama-server.exe（优先）或 llama.exe 的文件夹，也可直接指定可执行文件。
@@ -1191,7 +1346,7 @@ llama.cpp 所在目录： 存放 llama-server.exe（优先）或 llama.exe 的�
 视觉模型交CPU处理 (--no-mmproj-offload)： 勾选后将视觉投影模型交由 CPU 运算，节省 ~1.0-1.5GB 显存。
 模型别名 (-a, --alias)： 映射模型对外名称（如 gpt-4o / default），留空时自动回退为模型文件名。
 API 密钥 (--api-key)： 设置服务鉴权 Token，防误调或满足客户端鉴权必填项。
-监听地址 (--host) 与 端口 (--port)： 默认 127.0.0.1 : 8080。
+监听地址 (--host) 与 端口 (--port)： 默认 127.0.0.1 : 9931（新版 llama.cpp 上游默认端口；如旧配置或脚本约定 8080 可自行改回 8080）。
 
 2. 模型参数
 上下文长度 (-c, --ctx-size)： 模型最大上下文 Token 数（留空使用引擎默认）。
@@ -1252,40 +1407,49 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（留空使用引擎默认；�
 直接读写标准 Basalt v2 配置 JSON (version: 2, models[], engine{}, server{})，并以：
   bin\\basalt.exe serve --config <config.json> [CLI参数]
 在 Basalt 根目录（含 serve/ 的目录）下启动。
+提示：输入框保持留空时不会写入 config.json，运行时由 Basalt 采用右侧灰字所示的官方默认或模型包内置默认（避免硬编码覆盖架构默认值）。
 
-1. 程序与命令行专属（不写入 config.json）
-Basalt 根目录 / bin 目录： 选择 Basalt 根目录或其 bin 目录，也可直接指定 basalt.exe。
-API 密钥 (--api-key)： 用法参考 llama.cpp（Basalt 须由命令行追加，不写入 config JSON）。
-附加 CLI 参数： 透传其余未列出的 CLI 选项（如 --python、--mmap-experts、--api-key-file、--more-samplers on、--totals-reset、--gbnf-grammar on 等）。
-
-2. 模型与服务设置
+1. 基础设置 (必填)
+Basalt 目录 (CLI, 不写入 JSON)： 选择 Basalt 根目录或其 bin 目录，也可直接指定 basalt.exe。
 模型文件 (model) / 模型别名 (alias) / 监听地址 (host) / 监听端口 (port)： 含义与用法参考 llama.cpp 第 1 节（模型为单文件 *.basalt 包，视觉投影/Tokenizer/模板通常已内置）。
 视觉模式 (vision)： off（关闭）/ dynamic（借用专家缓存槽位编码图像，空闲不占显存）/ cpu（纯 CPU 运算，参考 llama.cpp 第 1 节 `--no-mmproj-offload`）。
-按需延迟加载 (lazy)： 三态选项（留空=使用 Basalt 默认，true=显式开启，false=显式关闭）。
-空闲卸载秒数 (idle-unload)： 用法参考 llama.cpp 第 5 节空闲休眠超时，连续空闲 N 秒后卸载模型释放显存，新请求到来时重新加载。
+API 密钥 (--api-key, CLI)： 用法参考 llama.cpp（Basalt 须由命令行追加，不写入 config JSON）。
 
-3. 上下文、显存与 MoE 调度
+2. 模型参数
 上下文长度 (max-context)： 用法参考 llama.cpp 第 2 节（默认 8192，常用 32768~262144）。
-KV Cache 精度 (kv)： 用法参考 llama.cpp 第 4 节（按模型架构支持 fp16 / int8 / nvfp4 / q4_0 / k8v4 / k8v5 / fp8）。
-显存预留 (vram-reserve-mib)： 为计算图、草稿缓冲与输出头预留的显存下限（默认 700，最低 256），防显存溢出。
 显存专家槽位数 (expert-cache)： 常驻显存的专家槽位上限，auto（默认）按扣除显存预留后的剩余显存自动填充；若填精确整数且超出可用显存，引擎会直接拒绝启动（不会自动缩减）。
-内存预留 (ram-reserve-mib)： 为系统保留的物理内存下限（默认 2048，0=关闭保护）。
-常驻内存上限 (resident-budget-gib)： 限制锁页常驻系统内存的 MoE 专家最大容量（GiB）；带热点配置时常驻默认已开启，留空由引擎自动占用安全余量。不可挤压低于“内存预留”底线，否则拒绝启动。如需退回文件映射请留空并在“附加 CLI 参数”填 --mmap-experts。
-检查点池 (checkpoint-pool-mib)： 用法参考 llama.cpp 第 4 节 `--cache-ram` / `--ctx-checkpoints`，共享锁页检查点内存池（默认高达 4096 MiB）；内存紧张或提高常驻专家上限时建议调小（如 512~1024），但不得低于 2 个检查点容量以免报错。
-N-gram 读取 (ple-io)： direct（默认，SSD 直读，节省系统内存）或 ram（启动时全表锁页载入内存，读取更快）。
+专家文件映射 (mmap-experts)： 三态开关（留空=默认关闭，true=启用文件映射读取非显存专家，显著降低物理内存占用）。
+常驻内存上限 (resident-budget-gib)： 限制锁页常驻系统内存的 MoE 专家最大容量（GiB）；带热点配置时常驻默认已开启，留空由引擎自动占用安全余量。不可挤压低于“内存预留”底线，否则拒绝启动。如需退回文件映射请留空并将“专家文件映射 (mmap-experts)”设为 true。
 专家热点配置 (expert-profile) / 热点保存路径 (expert-profile-save)： 两者均为 *.prof 热点布局路径；若“热点保存路径”指向的文件已存在，启动时会自动读取它作为初始布局，通常无需再重复填写“专家热点配置”（仅当加载只读预设且不希望写回覆盖时才分开设置）。
+N-gram 读取 (ple-io)： direct（默认，SSD 直读，节省系统内存）或 ram（启动时全表锁页载入内存，读取更快）。
+
+3. 推理/思考模式
+思考力度 (reasoning-effort)： 用法参考 llama.cpp 第 3 节（设为 none 可关闭思考）。
+思考预算 (reasoning-budget-tokens) / 循环截断 (thinking-loop-tokens)： config 层 0 表示不设固定上限（按 answer-room auto 自动预留约 25% 回答空间、约 75% 给思考，如 262k 上下文下约为 196k）；如需默认关闭思考请将 reasoning-effort 设为 none（注意：请求级 reasoning_budget_tokens: 0 才表示单次关闭思考）。thinking-loop-tokens 默认 256，连续重复同一 Token 时强制结束思考。
+
+4. 性能与内存
+KV Cache 精度 (kv)： 用法参考 llama.cpp 第 4 节（按模型架构支持 fp16 / int8 / nvfp4 / q4_0 / k8v4 / k8v5 / fp8）。
+KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（各槽位固定预分配全上下文）/ full（按满额上下文分配），也可手动填写 token 下限（如 300000 或 1M）。
+显存预留 (vram-reserve-mib)： 为计算图、草稿缓冲与输出头预留的显存下限（默认 700，最低 256），防显存溢出。
+内存预留 (ram-reserve-mib)： 为系统保留的物理内存下限（默认 2048，0=关闭保护）。
+按需延迟加载 (lazy)： 三态选项（留空=使用 Basalt 默认，true=显式开启，false=显式关闭）。
+检查点池 (checkpoint-pool-mib)： 用法参考 llama.cpp 第 4 节 `--ctx-checkpoints` / `--cache-ram`，共享锁页检查点内存池（默认高达 4096 MiB）；内存紧张或提高常驻专家上限时建议调小（如 512~1024），但不得低于 2 个检查点容量以免报错。
+会话 RAM 缓存 (conversation-cache-mib) / 会话磁盘缓存 (conversation-cache-disk-mib) / 会话缓存目录 (conversation-cache-dir)： 多轮长对话停放与恢复缓存，分别控制主机内存预算、磁盘溢出预算与落盘目录；不设或留空则使用引擎默认。
+
+5. 请求控制
 并发槽位数 (max-running)： 用法参考 llama.cpp 第 5 节 `-np`。
-KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则固定为各槽位预分配全上下文 KV。
+空闲卸载秒数 (idle-unload)： 用法参考 llama.cpp 第 5 节空闲休眠超时，连续空闲 N 秒后卸载模型释放显存，新请求到来时重新加载；支持填 off 显式关闭。
 
-4. 推理与投机解码
-思考力度 (reasoning-effort)： 用法参考 llama.cpp 第 3 节。
-思考预算 (reasoning-budget-tokens) / 循环截断 (thinking-loop-tokens)： 限制单次思考最大 Token 预算或连续重复同一 Token 时强制结束思考。
-投机验证窗口 (spec) / 草稿器类型 (drafter)： 用法参考 llama.cpp 第 5b 节；Basalt 草稿器已内置于 .basalt 包（dflash2 或 mtp），spec 设为 0 或 1 关闭投机解码，大于 1 为最大验证步长，留空使用模型包默认。
+6. 投机解码
+草稿器类型 (drafter) / 投机验证窗口 (spec)： 用法参考 llama.cpp 第 5b 节；Basalt 草稿器已内置于 .basalt 包（支持 dflash2 / mtp / dspark，也可手动输入其他名称），spec 设为 0 或 1 关闭投机解码，大于 1 为最大验证步长，留空使用模型包默认。
 
-5. 采样设置
-温度 / Top-P / Top-K / Min-P / 随机种子： 用法参考 llama.cpp 第 6 节（作为请求未传采样参数时的默认值）。
+7. 采样设置
+温度 / Top-P / Top-K / Min-P / 存在惩罚 / 重复惩罚 / 随机种子： 用法参考 llama.cpp 第 6 节（作为请求未传采样参数时的默认值；注意 Basalt 重复惩罚键名为 repetition-penalty，1 表示关闭，存在惩罚 0 表示关闭）。
 
-6. 无损兼容说明
+8. 高级设置
+附加 CLI 参数 (兜底透传)： 透传其余未列出的 CLI 选项（如 --python、--api-key-file、--more-samplers on、--totals-reset、--gbnf-grammar on 等），不写入 config.json。
+
+9. 无损兼容说明
 加载任意标准 v2 basalt_config.json 时，界面未列出的扩展键名及多模型额外条目会无损保留，保存时不丢失；若启动前界面有未保存修改，启动器会在工作区 tmp/ 自动生成绝对路径版运行配置。
 """
         txt.insert(tk.END, help_content)
@@ -1561,7 +1725,7 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
 
         return _norm(cfg_dict) == _norm(disk_cfg)
 
-    def _absolutize_basalt_cfg(self, cfg_dict, base_dir, disk_cfg=None):
+    def _absolutize_basalt_cfg(self, cfg_dict, base_dir):
         """生成深拷贝后的 Basalt 运行配置，将相对路径转为绝对路径。"""
         runtime_cfg = json.loads(json.dumps(cfg_dict))
         for entry in runtime_cfg.get("models", []):
@@ -1581,7 +1745,7 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
                     sec[k] = [_absolutize_basalt_path(item, base_dir) if isinstance(item, str) else item for item in sec[k]]
         return runtime_cfg
 
-    def _write_basalt_runtime_config(self, cfg_dict, base_dir, port, disk_cfg=None, target_path=None):
+    def _write_basalt_runtime_config(self, cfg_dict, base_dir, port, target_path=None):
         """将绝对路径化后的 Basalt 配置写入指定路径或 tmp/ 运行时 JSON。"""
         if target_path is None:
             tmp_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tmp")
@@ -1589,7 +1753,7 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
             safe_port = "".join(c for c in str(port) if c.isalnum()) or "8080"
             target_path = os.path.join(tmp_dir, f"basalt_runtime_{safe_port}.json")
 
-        runtime_cfg = self._absolutize_basalt_cfg(cfg_dict, base_dir, disk_cfg=disk_cfg)
+        runtime_cfg = self._absolutize_basalt_cfg(cfg_dict, base_dir)
         with open(target_path, "w", encoding="utf-8") as f:
             json.dump(runtime_cfg, f, indent=2, ensure_ascii=False)
         return target_path
@@ -1611,7 +1775,7 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
             is_runtime_tmp = False
         elif allow_write_runtime:
             base_dir = self._basalt_base_dir(exe_path, disk_cfg=disk_cfg)
-            cfg_path = self._write_basalt_runtime_config(cfg_dict, base_dir, port, disk_cfg=disk_cfg)
+            cfg_path = self._write_basalt_runtime_config(cfg_dict, base_dir, port)
             is_runtime_tmp = True
         else:
             cfg_path = os.path.abspath(self.current_config_file or self.basalt_config_file or "basalt_config.json")
@@ -1808,7 +1972,7 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
                     base_dir = self._basalt_base_dir(exe_path, disk_cfg=basalt_disk_cfg)
                     _, port = self._current_host_port()
                     self._write_basalt_runtime_config(
-                        basalt_cfg_dict, base_dir, port, disk_cfg=basalt_disk_cfg, target_path=companion_cfg
+                        basalt_cfg_dict, base_dir, port, target_path=companion_cfg
                     )
                     cmd_list, _, _ = self.build_basalt_command(
                         allow_write_runtime=False, cfg_dict=basalt_cfg_dict,
@@ -1854,7 +2018,7 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
             port = self._get_var_str(self.basalt_vars, "port") or "8080"
         else:
             host = self._get_str("host") or "127.0.0.1"
-            port = self._get_str("port") or "8080"
+            port = self._get_str("port") or "9931"
         if host in ("0.0.0.0", "::", ""):
             host = "127.0.0.1"
         return host, port
@@ -2086,16 +2250,8 @@ KV 池共享 (kv-pool)： 默认开启按需动态分配 KV 池；选 false 则�
                     if pid:
                         self._kill_pid_tree(pid)
                     else:
-                        active_be = self._active_backend or self._get_backend()
-                        exe_img = "basalt.exe" if active_be == "basalt" else "llama-server.exe"
-                        try:
-                            subprocess.run(
-                                ["taskkill", "/F", "/IM", exe_img],
-                                capture_output=True,
-                                creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
-                            )
-                        except Exception:
-                            pass
+                        # 严禁全局 taskkill /IM，避免误杀其他端口上的服务实例
+                        self.enqueue_log(f"[警告] 未定位到端口 {port} 的进程 PID，已跳过强制终止以避免误杀其他实例。\n")
         else:
             try:
                 self.root.withdraw()
