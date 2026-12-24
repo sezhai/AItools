@@ -9,7 +9,7 @@
       "kv": "int8",
       "max-running": 1,
       "reasoning-effort": "high",
-      "temperature": 0.65,
+      "temperature": 0.85,
       "top-p": 0.95,
       "top-k": 20,
       "min-p": 0.05
