@@ -6,7 +6,7 @@
     "alias": "PaddleOCR-VL-1.8",
     "api_key": "",
     "host": "127.0.0.1",
-    "port": "9931",
+    "port": "9932",
     "ctx": "16384",
     "image_min_tokens": "",
     "image_max_tokens": "",
