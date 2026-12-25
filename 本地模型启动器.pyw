@@ -121,7 +121,7 @@ _LLAMA_DEFAULT_HINTS = {
     "lazy_mode": "默认 auto",
     "cache_ram": "默认 8192",
     "ctx_checkpoints": "默认 32",
-    "np": "默认 1",
+    "np": "默认 auto",
     "sleep_idle_seconds": "默认 -1",
     "spec_type": "默认关闭",
     "draft_ngl": "默认 auto",
@@ -1377,7 +1377,7 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（留空使用引擎默认；�
 上下文检查点 (--ctx-checkpoints)： 长上下文回退与分支检查点数（默认 32）。
 
 5. 请求控制与模板
-并发槽位数 (-np)： 并发处理槽位数（单用户推荐 1）。
+并发槽位数 (-np)： 并发处理槽位数（默认 -1 即 auto，启动时按 4 槽位并启用统一 KV 缓存；单用户推荐 1）。
 空闲休眠超时 (--sleep-idle-seconds)： 连续空闲 N 秒后自动将模型置入休眠（降功耗降温），新请求到来自动毫秒级唤醒。
 向量嵌入 / 重排序 (--embedding / --reranking)： 分别开启 Embedding 向量接口或 Rerank 重排接口（常规对话模型留空不勾选）。
 使用 Jinja 模板 (--jinja)： 默认开启；取消勾选将传 --no-jinja。
