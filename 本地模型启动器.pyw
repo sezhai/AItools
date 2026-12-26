@@ -134,6 +134,7 @@ _LLAMA_DEFAULT_HINTS = {
     "min_p": "默认 0.05",
     "presence_penalty": "默认 0",
     "repeat_penalty": "默认 1",
+    "dry_multiplier": "默认 0",
     "seed": "默认随机",
 }
 
@@ -1185,6 +1186,7 @@ class LlamaLauncherApp:
         self.create_input_row(g_sample, "最小概率 (--min-p):", "", "min_p", hint=_LLAMA_DEFAULT_HINTS["min_p"])
         self.create_input_row(g_sample, "存在惩罚 (--presence-penalty):", "", "presence_penalty", hint=_LLAMA_DEFAULT_HINTS["presence_penalty"])
         self.create_input_row(g_sample, "重复惩罚 (--repeat-penalty):", "", "repeat_penalty", hint=_LLAMA_DEFAULT_HINTS["repeat_penalty"])
+        self.create_input_row(g_sample, "DRY 惩罚系数 (--dry-multiplier):", "", "dry_multiplier", hint=_LLAMA_DEFAULT_HINTS["dry_multiplier"])
         self.create_input_row(g_sample, "随机种子 (-s, --seed):", "", "seed", hint=_LLAMA_DEFAULT_HINTS["seed"])
 
         # --- 7. 高级设置 ---
@@ -1398,6 +1400,7 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（留空使用引擎默认；�
 温度 (--temp) / Top-P / Top-K / Min-P： 标准核采样与最小概率门限。
 存在惩罚 (--presence-penalty)： 对已出现过的 Token 施加固定惩罚，抑制思考循环与主题复读（通常设 0.0~1.5）。
 重复惩罚 (--repeat-penalty)： 传统乘除式重复抑制系数（1.00 表示关闭，Qwen 建议保持 1.00）。
+DRY 惩罚系数 (--dry-multiplier)： 重复序列指数惩罚总强度（默认 0 关闭；易复读的写作/小量化模型可试 0.8，代码/表格/排版任务建议留空或 0；dry-base/dry-allowed-length 按需走附加参数）。
 随机种子 (-s, --seed)： 固定随机数种子以复现结果（-1 表示每次随机）。
 
 7. 高级设置
@@ -1875,6 +1878,7 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
             ("min_p", "--min-p", False),
             ("presence_penalty", "--presence-penalty", False),
             ("repeat_penalty", "--repeat-penalty", False),
+            ("dry_multiplier", "--dry-multiplier", False),
             ("seed", "-s", False),
             # --- 模板 ---
             ("chat_template_file", "--chat-template-file", False),
