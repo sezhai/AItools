@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>VoxCPM2 本地配音台</title>
+  <style>
+    body { font-family: "Microsoft YaHei", sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; background: #f7f8fa; color: #222; }
+    .card { background: #fff; padding: 24px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
+    label { display: block; margin-top: 14px; font-weight: bold; font-size: 14px; }
+    input[type="text"], textarea { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 10px; border: 1px solid #ccc; border-radius: 6px; font-size: 14px; }
+    textarea { height: 110px; resize: vertical; }
+    input[type="file"] { margin-top: 6px; }
+    button { margin-top: 18px; width: 100%; padding: 12px; background: #2563eb; color: #fff; border: none; border-radius: 6px; font-size: 15px; cursor: pointer; }
+    button:disabled { background: #93c5fd; cursor: not-allowed; }
+    #status { margin-top: 12px; font-size: 13px; color: #555; }
+    audio { width: 100%; margin-top: 16px; display: none; }
+    #download { display: none; margin-top: 10px; font-size: 14px; color: #2563eb; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 style="margin-top:0;">VoxCPM2 本地配音台</h2>
+    <label>接口地址（端口按实际启动的 9932 或 9933 修改）</label>
+    <input type="text" id="url" value="http://127.0.0.1:9932/tts">
+
+    <label>合成文本（可在开头用括号描述音色/情绪）</label>
+    <textarea id="text" placeholder="例如：(温柔沉稳的女声)你好，这是一段本地语音合成测试。">(温柔沉稳的女声)你好，这是一段本地语音合成测试。</textarea>
+
+    <label>参考音频（可选，上传 3~30 秒清晰人声 WAV 克隆音色）</label>
+    <input type="file" id="ref" accept="audio/*">
+
+    <button id="btn">生成语音</button>
+    <div id="status">就绪</div>
+    <audio id="player" controls></audio>
+    <a id="download" download="voxcpm_out.wav">下载音频 (.wav)</a>
+  </div>
+
+  <script>
+    const btn = document.getElementById('btn');
+    const status = document.getElementById('status');
+    const player = document.getElementById('player');
+    const dl = document.getElementById('download');
+    let lastUrl = null;
+
+    btn.onclick = async () => {
+      const url = document.getElementById('url').value.trim();
+      const text = document.getElementById('text').value.trim();
+      const refFile = document.getElementById('ref').files[0];
+      if (!text) return alert('请输入要合成的文本');
+
+      btn.disabled = true;
+      const t0 = performance.now();
+      status.textContent = '正在合成中（纯 CPU 模式约需 15~40 秒，请稍候）...';
+
+      try {
+        const fd = new FormData();
+        fd.append('input', text);
+        if (refFile) fd.append('speaker_ref', refFile);
+
+        const res = await fetch(url, { method: 'POST', body: fd });
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+
+        const blob = await res.blob();
+        if (lastUrl) URL.revokeObjectURL(lastUrl);
+        lastUrl = URL.createObjectURL(blob);
+
+        player.src = lastUrl;
+        player.style.display = 'block';
+        player.play();
+
+        dl.href = lastUrl;
+        dl.style.display = 'inline-block';
+        status.textContent = `合成完成，耗时 ${((performance.now() - t0) / 1000).toFixed(1)} 秒`;
+      } catch (err) {
+        status.textContent = '出错：' + err.message + '（请确认后台 VoxCPM2 服务已启动且端口一致）';
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>
