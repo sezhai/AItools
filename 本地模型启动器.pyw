@@ -360,6 +360,33 @@ def _is_basalt_v2_data(data):
     return isinstance(data, dict) and (data.get("version") == 2 or isinstance(data.get("models"), list))
 
 
+def _quote_bat_arg(item):
+    """按 Windows cmd.exe 与 CommandLineToArgvW 规则安全转义 .bat 参数。"""
+    s = str(item).replace("%", "%%")
+    if not s:
+        return '""'
+    _bat_special = set(' \t&|<>()^!;=,"')
+    if not any(c in _bat_special for c in s.replace("%%", "")):
+        return s
+    out = []
+    bs_count = 0
+    for ch in s:
+        if ch == "\\":
+            bs_count += 1
+        elif ch == '"':
+            out.append("\\" * (bs_count * 2 + 1))
+            out.append('"')
+            bs_count = 0
+        else:
+            if bs_count:
+                out.append("\\" * bs_count)
+                bs_count = 0
+            out.append(ch)
+    if bs_count:
+        out.append("\\" * (bs_count * 2))
+    return '"' + "".join(out) + '"'
+
+
 def _resolve_initial_dir(*paths):
     """按优先级从候选文件/目录路径中推断存在的初始目录。"""
     for p in paths:
@@ -421,21 +448,29 @@ class SystemMonitor:
                 return []
             inited = True
             count = ctypes.c_uint()
-            nvml.nvmlDeviceGetCount_v2(ctypes.byref(count))
+            if nvml.nvmlDeviceGetCount_v2(ctypes.byref(count)) != 0:
+                nvml.nvmlShutdown()
+                return []
             for i in range(count.value):
                 handle = ctypes.c_void_p()
-                nvml.nvmlDeviceGetHandleByIndex_v2(i, ctypes.byref(handle))
+                if nvml.nvmlDeviceGetHandleByIndex_v2(i, ctypes.byref(handle)) != 0:
+                    continue
                 name_buf = ctypes.create_string_buffer(64)
-                nvml.nvmlDeviceGetName(handle, name_buf, 64)
-                raw = name_buf.value.decode('utf-8', errors='ignore')
-                short = (
-                    raw.replace('NVIDIA GeForce ', '')
-                    .replace('NVIDIA ', '')
-                    .replace('(R)', '')
-                    .replace('(TM)', '')
-                    .strip()
-                )
+                if nvml.nvmlDeviceGetName(handle, name_buf, 64) != 0:
+                    short = f"NVIDIA GPU {i}"
+                else:
+                    raw = name_buf.value.decode('utf-8', errors='ignore')
+                    short = (
+                        raw.replace('NVIDIA GeForce ', '')
+                        .replace('NVIDIA ', '')
+                        .replace('(R)', '')
+                        .replace('(TM)', '')
+                        .strip()
+                    )
                 gpus.append({'type': 'nvml', 'name': short, 'handle': handle, 'vendor_id': 0x10DE})
+            if not gpus:
+                nvml.nvmlShutdown()
+                return []
             self._nvml = nvml
             return gpus
         except Exception:
@@ -630,8 +665,11 @@ class SystemMonitor:
                     if g['type'] == 'nvml' and self._nvml:
                         mem = _NVMLMemory()
                         util = _NVMLUtilization()
-                        self._nvml.nvmlDeviceGetMemoryInfo(g['handle'], ctypes.byref(mem))
-                        self._nvml.nvmlDeviceGetUtilizationRates(g['handle'], ctypes.byref(util))
+                        if (
+                            self._nvml.nvmlDeviceGetMemoryInfo(g['handle'], ctypes.byref(mem)) != 0
+                            or self._nvml.nvmlDeviceGetUtilizationRates(g['handle'], ctypes.byref(util)) != 0
+                        ):
+                            continue
                         used_gb = mem.used / (1024 ** 3)
                         total_gb = mem.total / (1024 ** 3)
                         gpu_pct = float(util.gpu)
@@ -702,9 +740,12 @@ class LlamaLauncherApp:
         self._basalt_engine_extras = {}
         self._log_queue = queue.Queue()
 
+        self._base_dir = os.path.dirname(os.path.abspath(__file__))
+        self._detect_token = 0
+        self._basalt_initial_loaded = False
         self.backend_var = tk.StringVar(value="llama.cpp")
-        self.llama_config_file = "llama_config.json"
-        self.basalt_config_file = "basalt_config.json"
+        self.llama_config_file = os.path.join(self._base_dir, "llama_config.json")
+        self.basalt_config_file = os.path.join(self._base_dir, "basalt_config.json")
         self.current_config_file = self.llama_config_file
         self.monitor = SystemMonitor()
         self._right_col_width, self._right_btn_height = self._measure_right_col_metrics()
@@ -756,9 +797,11 @@ class LlamaLauncherApp:
                 if var is not None and isinstance(prefs.get(k), str):
                     var.set(prefs[k])
             if isinstance(prefs.get("llama_config_file"), str) and prefs["llama_config_file"].strip():
-                self.llama_config_file = prefs["llama_config_file"]
+                p_llama = prefs["llama_config_file"].strip()
+                self.llama_config_file = p_llama if os.path.isabs(p_llama) else os.path.join(self._base_dir, p_llama)
             if isinstance(prefs.get("basalt_config_file"), str) and prefs["basalt_config_file"].strip():
-                self.basalt_config_file = prefs["basalt_config_file"]
+                p_basalt = prefs["basalt_config_file"].strip()
+                self.basalt_config_file = p_basalt if os.path.isabs(p_basalt) else os.path.join(self._base_dir, p_basalt)
             # 启动默认进入 llama.cpp 模式
             self.switch_backend("llama.cpp", update_config_label=False)
             if os.path.isfile(self.llama_config_file):
@@ -1016,6 +1059,7 @@ class LlamaLauncherApp:
         self.llama_panel.pack(fill=tk.X, expand=True)
 
     def switch_backend(self, target_backend, update_config_label=True):
+        prev = self._get_backend()
         target = "basalt" if target_backend == "basalt" else "llama.cpp"
         self.backend_var.set(target)
         if target == "basalt":
@@ -1023,17 +1067,33 @@ class LlamaLauncherApp:
             self.basalt_panel.pack(fill=tk.X, expand=True)
             if update_config_label and hasattr(self, "lbl_config"):
                 if not _is_basalt_v2_data(self._peek_json_if_exists(self.current_config_file)):
-                    self.current_config_file = self.basalt_config_file or "basalt_config.json"
-                    if not self._get_var_str(self.basalt_vars, "model") and os.path.isfile(self.current_config_file):
+                    self.current_config_file = self.basalt_config_file or os.path.join(self._base_dir, "basalt_config.json")
+                    if (
+                        not self._basalt_initial_loaded
+                        and not self._get_var_str(self.basalt_vars, "model")
+                        and os.path.isfile(self.current_config_file)
+                    ):
                         self.load_settings(self.current_config_file)
+                self._basalt_initial_loaded = True
                 self.lbl_config.config(text=f"当前配置: {os.path.basename(self.current_config_file)}")
         else:
             self.basalt_panel.pack_forget()
             self.llama_panel.pack(fill=tk.X, expand=True)
             if update_config_label and hasattr(self, "lbl_config"):
                 if _is_basalt_v2_data(self._peek_json_if_exists(self.current_config_file)):
-                    self.current_config_file = self.llama_config_file or "llama_config.json"
+                    self.current_config_file = self.llama_config_file or os.path.join(self._base_dir, "llama_config.json")
                 self.lbl_config.config(text=f"当前配置: {os.path.basename(self.current_config_file)}")
+        if update_config_label and target != prev and not self._running:
+            self._detect_token += 1
+            if self._external_running:
+                self._external_running = False
+                try:
+                    self.lbl_status.config(text="未运行", fg="red")
+                    self.start_btn.config(text="▶ 启动服务器")
+                except tk.TclError:
+                    pass
+                self.update_process_info(False)
+            self._safe_after(50, self.check_existing_server)
         try:
             self.canvas.yview_moveto(0)
         except tk.TclError:
@@ -1065,11 +1125,21 @@ class LlamaLauncherApp:
         self.create_file_row(g_basic, "多模态投影文件 (--mmproj):", "", "mmproj",
                              filetypes=[("GGUF Projector", "*.gguf"), ("All files", "*.*")],
                              initial_var_key="model")
-        self.create_check_row(g_basic, "视觉模型交由CPU处理 (--no-mmproj-offload)", False, "no_mmproj_offload")
+        chk_no_mmproj_offload = self.create_check_row(g_basic, "视觉模型交由CPU处理 (--no-mmproj-offload)", False, "no_mmproj_offload")
+
+        def _update_mmproj_state(*_):
+            state = "normal" if self._get_str("mmproj") else "disabled"
+            try:
+                chk_no_mmproj_offload.configure(state=state)
+            except tk.TclError:
+                pass
+
+        self.vars["mmproj"].trace_add("write", _update_mmproj_state)
+        _update_mmproj_state()
         self.create_input_row(g_basic, "模型别名 (-a, --alias):", "", "alias", hint=_LLAMA_DEFAULT_HINTS["alias"])
         self.create_input_row(g_basic, "API 密钥 (--api-key):", "", "api_key", hint="")
         self.create_input_row(g_basic, "监听地址 (--host):", "127.0.0.1", "host", hint="")
-        self.create_input_row(g_basic, "监听端口 (--port):", "9931", "port", hint=_LLAMA_DEFAULT_HINTS["port"])
+        self.create_input_row(g_basic, "监听端口 (--port):", "", "port", hint=_LLAMA_DEFAULT_HINTS["port"])
 
         # --- 2. 模型参数 ---
         g_model = ttk.LabelFrame(root_panel, text="模型参数")
@@ -1097,7 +1167,7 @@ class LlamaLauncherApp:
         _update_moe_state()
         self.create_input_row(g_model, "批处理大小 (-b):", "", "b", hint=_LLAMA_DEFAULT_HINTS["b"])
         self.create_input_row(g_model, "物理批处理大小 (-ub):", "", "ub", hint=_LLAMA_DEFAULT_HINTS["ub"])
-        self.create_check_row(g_model, "禁止上下文滑动 (--no-context-shift)", False, "no_context_shift")
+        self.create_check_row(g_model, "允许上下文滑动 (--context-shift)", False, "context_shift")
         self.create_file_row(g_model, "LoRA 适配器 (--lora):", "", "lora",
                              filetypes=[("GGUF LoRA", "*.gguf"), ("All files", "*.*")],
                              initial_var_key="model")
@@ -1142,7 +1212,7 @@ class LlamaLauncherApp:
         self.create_enum_row(g_spec, "投机解码类型 (--spec-type):", "spec_type")
 
         entry_draft_model, btn_draft_model = self.create_file_row(
-            g_spec, "草稿模型路径 (--model-draft):", "", "draft_model",
+            g_spec, "草稿模型路径 (--spec-draft-model):", "", "draft_model",
             filetypes=[("GGUF Model", "*.gguf"), ("All files", "*.*")]
         )
         combo_draft_ngl = self.create_combo_row(g_spec, "草稿GPU层数 (-ngld, --spec-draft-ngl):",
@@ -1359,7 +1429,7 @@ CPU MoE 专家层数 (-ncmoe)： 仅将前 N 层 MoE 专家留存内存、其余
 MoE 显存缓存 (--moe-cache-mib) / CPU分担 (--moe-cache-cpu-share)： 在显存中动态缓存热专家的 MiB 预算及未命中时的 CPU 分担比例（如 0.8），兼容 -cmoe 与 -ncmoe。
 张量设备覆盖 (-ot, --override-tensor)： 按正则强制指定张量存放设备（如 per_layer_token_embd=CPU 将大模型 n-gram 记忆表留在内存）。
 批处理大小 (-b / -ub)： -b 为逻辑 Batch，-ub 为物理硬件计算 Batch。
-禁止上下文滑动 (--no-context-shift)： 勾选后超长上下文将直接报错截断，禁止自动滑动窗口裁剪历史。
+允许上下文滑动 (--context-shift)： 默认关闭；勾选后超长上下文将自动滑动窗口裁剪历史，不勾选则在超出上下文上限时报错/截断。
 LoRA 适配器 (--lora)： 外挂 LoRA 适配器（.gguf）文件路径；留空表示不加载。支持浏览选择单个文件，或手动输入英文逗号分隔的多个路径（默认权重 1.0）。
 
 3. 推理/思考模式
@@ -1388,8 +1458,8 @@ KV Cache 类型 (-ctk / -ctv)： 上下文量化（留空使用引擎默认；�
 
 5b. 投机解码 (Speculative Decoding)
 投机解码类型 (--spec-type)：
-  - draft-mtp: 多 Token 预测（如 Ornith/DeepSeek 内置头可留空草稿路径；Qwen4-35B-A3B 需在 --model-draft 指定独立 mtp-*.gguf 并设 --spec-draft-ngl all）。
-  - draft-simple / draft-eagle3 / draft-dflash / draft-dflash2: 外挂轻量小草稿模型 (--model-draft)。
+  - draft-mtp: 多 Token 预测（如 Ornith/DeepSeek 内置头可留空草稿路径；Qwen4-35B-A3B 需在 --spec-draft-model 指定独立 mtp-*.gguf 并设 --spec-draft-ngl all）。
+  - draft-simple / draft-eagle3 / draft-dflash / draft-dflash2: 外挂轻量小草稿模型 (--spec-draft-model)。
   - ngram-mod / ngram-simple: 纯 CPU 零显存开销的 N-gram 自推测加速。
 草稿GPU层数 (-ngld, --spec-draft-ngl)： 外挂草稿/MTP 模型卸载到 GPU 的层数（推荐填 all 或 99；内置头留空）。
 草稿最小概率 (--spec-draft-p-min)： 投机置信度门限（外挂小草稿建议 0.5~0.6，内置MTP/大步长建议 0.75~0.80），低于此概率提前退出，避免无效草稿拖慢速度。
@@ -1419,7 +1489,7 @@ Basalt 目录 (CLI, 不写入 JSON)： 选择 Basalt 根目录或其 bin 目录�
 API 密钥 (--api-key, CLI)： 用法参考 llama.cpp（Basalt 须由命令行追加，不写入 config JSON）。
 
 2. 模型参数
-上下文长度 (max-context)： 用法参考 llama.cpp 第 2 节（默认 8192，常用 32768~262144）。
+上下文长度 (max-context)： 用法参考 llama.cpp 第 2 节（随模型包默认，常见如 8192 或 32768~262144）。
 显存专家槽位数 (expert-cache)： 常驻显存的专家槽位上限，auto（默认）按扣除显存预留后的剩余显存自动填充；若填精确整数且超出可用显存，引擎会直接拒绝启动（不会自动缩减）。
 专家文件映射 (mmap-experts)： 三态开关（留空=默认关闭，true=启用文件映射读取非显存专家，显著降低物理内存占用）。
 常驻内存上限 (resident-budget-gib)： 限制锁页常驻系统内存的 MoE 专家最大容量（GiB）；带热点配置时常驻默认已开启，留空由引擎自动占用安全余量。不可挤压低于“内存预留”底线，否则拒绝启动。如需退回文件映射请留空并将“专家文件映射 (mmap-experts)”设为 true。
@@ -1433,7 +1503,7 @@ N-gram 读取 (ple-io)： direct（默认，SSD 直读，节省系统内存）�
 4. 性能与内存
 KV Cache 精度 (kv)： 用法参考 llama.cpp 第 4 节（按模型架构支持 fp16 / int8 / nvfp4 / q4_0 / k8v4 / k8v5 / fp8）。
 KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（各槽位固定预分配全上下文）/ full（按满额上下文分配），也可手动填写 token 下限（如 300000 或 1M）。
-显存预留 (vram-reserve-mib)： 为计算图、草稿缓冲与输出头预留的显存下限（默认 700，最低 256），防显存溢出。
+显存预留 (vram-reserve-mib)： 为计算图、草稿缓冲与输出头预留的显存下限（随模型包默认，常见如 700，最低 256），防显存溢出。
 内存预留 (ram-reserve-mib)： 为系统保留的物理内存下限（默认 2048，0=关闭保护）。
 按需延迟加载 (lazy)： 三态选项（留空=使用 Basalt 默认，true=显式开启，false=显式关闭）。
 检查点池 (checkpoint-pool-mib)： 用法参考 llama.cpp 第 4 节 `--ctx-checkpoints` / `--cache-ram`，共享锁页检查点内存池（默认高达 4096 MiB）；内存紧张或提高常驻专家上限时建议调小（如 512~1024），但不得低于 2 个检查点容量以免报错。
@@ -1644,6 +1714,7 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
             if _is_basalt_v2_data(config_data):
                 self.switch_backend("basalt", update_config_label=False)
                 self._load_basalt_config_dict(config_data, source_path=filepath)
+                self._basalt_initial_loaded = True
                 self.current_config_file = filepath
                 self.basalt_config_file = filepath
                 self.lbl_config.config(text=f"当前配置: {os.path.basename(filepath)}")
@@ -1651,9 +1722,14 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
                 self.enqueue_log(f"[系统] 已加载 Basalt v2 配置: {os.path.basename(filepath)}\n")
                 return
 
-            # llama.cpp 配置加载路径（保留旧版兼容迁移）
+            # llama.cpp 配置加载路径（保留旧版兼容迁移，且不抹除全局 prefs 的 llama_dir）
+            prev_llama_dir = self._get_str("llama_dir")
             self.switch_backend("llama.cpp", update_config_label=False)
             self._reset_to_defaults()
+
+            # 兼容旧版配置迁移：no_context_shift -> context_shift（官方默认均为关闭滑动）
+            if "context_shift" not in config_data and "no_context_shift" in config_data:
+                self.vars["context_shift"].set(False)
 
             # 兼容旧版配置迁移：no_mmap / mlock -> load_mode（仅在新键缺失时生效）
             if "load_mode" not in config_data and ("no_mmap" in config_data or "mlock" in config_data):
@@ -1686,6 +1762,8 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
                         v = ""
                     var.set(v)
 
+            if not self._get_str("llama_dir") and prev_llama_dir:
+                self.vars["llama_dir"].set(prev_llama_dir)
             self.current_config_file = filepath
             self.llama_config_file = filepath
             self.lbl_config.config(text=f"当前配置: {os.path.basename(filepath)}")
@@ -1814,7 +1892,7 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
         # 优先选用专用的 llama-server，避免传非法子命令
         if os.path.isfile(llama_dir):
             server_exe = os.path.abspath(llama_dir)
-            cmd = [server_exe] if "llama-server" in os.path.basename(server_exe).lower() else [server_exe, "server"]
+            cmd = [server_exe] if "llama-server" in os.path.basename(server_exe).lower() else [server_exe, "serve"]
         else:
             server_bin = "llama-server.exe" if os.name == 'nt' else "llama-server"
             cli_bin = "llama.exe" if os.name == 'nt' else "llama"
@@ -1823,7 +1901,7 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
             if os.path.isfile(server_candidate):
                 cmd = [server_candidate]
             elif os.path.isfile(cli_candidate):
-                cmd = [cli_candidate, "server"]
+                cmd = [cli_candidate, "serve"]
             else:
                 cmd = [server_candidate]
 
@@ -1840,7 +1918,7 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
             ("port", "--port", False),
             # --- 模型参数 ---
             ("ctx", "-c", False),
-            ("no_context_shift", "--no-context-shift", True),
+            ("context_shift", "--context-shift", True),
             ("ngl", "-ngl", False),
             ("cmoe", "-cmoe", True),
             ("ncmoe", "-ncmoe", False),
@@ -1885,7 +1963,7 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
             ("kwargs", "--chat-template-kwargs", False),
             # --- 投机解码 ---
             ("spec_type", "--spec-type", False),
-            ("draft_model", "--model-draft", False),
+            ("draft_model", "--spec-draft-model", False),
             ("draft_ngl", "--spec-draft-ngl", False),
             ("draft_max", "--spec-draft-n-max", False),
             ("draft_p_min", "--spec-draft-p-min", False),
@@ -1990,22 +2068,15 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
                 work_dir = os.path.dirname(os.path.abspath(exe_path)) if os.path.exists(exe_path) else ""
                 title_line = "Llama 启动脚本"
 
-            _bat_special = set(' &|<>()^!;=,"')
-            safe_cmd = []
-            for item in cmd_list:
-                item = item.replace("%", "%%")
-                if any(c in _bat_special for c in item.replace("%%", "")):
-                    escaped = item.replace('"', '\\"')
-                    safe_cmd.append(f'"{escaped}"')
-                else:
-                    safe_cmd.append(item)
+            safe_cmd = [_quote_bat_arg(item) for item in cmd_list]
 
             script_content = f"@echo off\nchcp 65001 > nul\ntitle {title_line}\n\n"
             if work_dir:
-                script_content += f'cd /d "{work_dir}"\n\n'
+                safe_work_dir = work_dir.replace("%", "%%")
+                script_content += f'cd /d "{safe_work_dir}"\n\n'
             script_content += " ".join(safe_cmd) + "\n\npause"
 
-            with open(filepath, "w", encoding="utf-8-sig") as f:
+            with open(filepath, "w", encoding="utf-8") as f:
                 f.write(script_content)
 
             extra_msg = f"\n配套配置：{os.path.basename(companion_cfg)}" if companion_cfg else ""
@@ -2030,21 +2101,17 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
     def detect_server(self, host=None, port=None):
         if host is None or port is None:
             host, port = self._current_host_port()
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(0.3)
         try:
-            return s.connect_ex((host, int(port))) == 0
+            with socket.create_connection((host, int(port)), timeout=0.3):
+                return True
         except (OSError, ValueError):
             return False
-        finally:
-            try:
-                s.close()
-            except Exception:
-                pass
 
     def check_existing_server(self):
         # 在主线程读取 Tk 变量，避免子线程跨线程访问 StringVar
         host, port = self._current_host_port()
+        self._detect_token += 1
+        token = self._detect_token
 
         def _worker():
             if not self.detect_server(host, port):
@@ -2052,7 +2119,7 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
             pid = self._find_pid_on_port(port)
 
             def _update_ui():
-                if self._is_destroyed:
+                if self._is_destroyed or token != self._detect_token or self._running:
                     return
                 self._external_running = True
                 try:
@@ -2077,7 +2144,7 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
         try:
             out = subprocess.run(
                 ["netstat", "-ano", "-p", "TCP"],
-                capture_output=True, text=True,
+                capture_output=True, text=True, timeout=5,
                 creationflags=subprocess.CREATE_NO_WINDOW,
             ).stdout
             target_port = str(port)
@@ -2099,7 +2166,7 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
             if os.name == 'nt':
                 r = subprocess.run(
                     ["taskkill", "/F", "/T", "/PID", str(pid)],
-                    capture_output=True, text=True,
+                    capture_output=True, text=True, timeout=5,
                     creationflags=subprocess.CREATE_NO_WINDOW,
                 )
                 return r.returncode == 0
@@ -2606,8 +2673,12 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
                         self._kill_pid_tree(proc.pid)
                     else:
                         proc.terminate()
+                    proc.wait(timeout=3)
                 except Exception:
                     pass
+                if self._current_proc is proc:
+                    self._current_proc = None
+                return
 
             if log_path is not None:
                 with open(log_path, "r", encoding="utf-8", errors="replace") as f_read:
@@ -2699,11 +2770,13 @@ KV 池共享 (kv-pool)： 可选 true（按需动态分配 KV 池）/ false（�
 
         if chunks:
             try:
+                at_bottom = self.log_text.yview()[1] >= 0.99
                 line_count = int(self.log_text.index('end').split('.')[0])
                 if line_count > 10000:
                     self.log_text.delete("1.0", "2000.0")
                 self.log_text.insert(tk.END, "".join(chunks))
-                self.log_text.see(tk.END)
+                if at_bottom:
+                    self.log_text.see(tk.END)
             except tk.TclError:
                 pass
 
