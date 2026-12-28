@@ -22,6 +22,7 @@ import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 import zlib
 
 # ── 常量定义 ───────────────────────────────────────────────────
@@ -119,15 +120,21 @@ MODE_KEYS = list(MODES.keys())
 
 BAIDU_PARSER_SUBMIT_URL = "https://aip.baidubce.com/rest/2.0/brain/online/v2/paddle-vl-parser/task"
 BAIDU_PARSER_QUERY_URL = "https://aip.baidubce.com/rest/2.0/brain/online/v2/paddle-vl-parser/task/query"
+AISTUDIO_JOB_URL = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs"
+AISTUDIO_DEFAULT_MODEL = "PaddleOCR-VL-1.8"
+PROVIDERS = ("openai", "aistudio_parser", "baidu_parser")
 
 DEFAULT_CONFIG: dict = {
-    "provider": "openai",  # "openai" | "baidu_parser"
+    "provider": "openai",  # "openai" | "aistudio_parser" | "baidu_parser"
     "api_base_url": "",
     "api_model": "",
     "openai_api_key": "",
     "baidu_api_key": "",
+    "aistudio_api_key": "",
+    "aistudio_model": AISTUDIO_DEFAULT_MODEL,
     "openai_use_proxy": True,
     "baidu_use_proxy": False,
+    "aistudio_use_proxy": False,
     "timeout": 60,
 }
 
@@ -562,21 +569,35 @@ def call_vision_api(
     return str(content or "").strip()
 
 
+def _normalize_provider(val: str | None) -> str:
+    return val if val in PROVIDERS else "openai"
+
+
 def is_cfg_ready(cfg: dict) -> bool:
-    if cfg.get("provider") == "baidu_parser":
+    provider = _normalize_provider(cfg.get("provider"))
+    if provider == "baidu_parser":
         return bool(get_provider_api_key(cfg, "baidu_parser"))
+    if provider == "aistudio_parser":
+        model = str(cfg.get("aistudio_model", AISTUDIO_DEFAULT_MODEL)).strip()
+        return bool(get_provider_api_key(cfg, "aistudio_parser") and model)
     return bool(str(cfg.get("api_base_url", "")).strip() and str(cfg.get("api_model", "")).strip())
 
 
 def cfg_display_name(cfg: dict) -> str:
-    if cfg.get("provider") == "baidu_parser":
-        return "百度 PaddleOCR-VL 1.8 解析"
-    return str(cfg.get("api_model", "")).strip() or "OpenAI 兼容模型"
+    provider = _normalize_provider(cfg.get("provider"))
+    if provider == "baidu_parser":
+        return "百度千帆 PaddleOCR-VL 1.8"
+    if provider == "aistudio_parser":
+        model = str(cfg.get("aistudio_model", AISTUDIO_DEFAULT_MODEL)).strip() or AISTUDIO_DEFAULT_MODEL
+        return f"百度飞桨 {model}"
+    return str(cfg.get("api_model", "")).strip() or "OpenAI 兼容"
 
 
 def get_provider_api_key(cfg: dict, provider: str | None = None) -> str:
     """读取指定协议的独立 API Key，兼容旧版单一 api_key 字段。"""
-    target = provider or ("baidu_parser" if cfg.get("provider") == "baidu_parser" else "openai")
+    target = _normalize_provider(provider or cfg.get("provider"))
+    if target == "aistudio_parser":
+        return str(cfg.get("aistudio_api_key", "")).strip()
     if target == "baidu_parser":
         key = str(cfg.get("baidu_api_key", "")).strip()
         if key:
@@ -591,14 +612,19 @@ def get_provider_api_key(cfg: dict, provider: str | None = None) -> str:
 
 
 def get_provider_use_proxy(cfg: dict, provider: str | None = None) -> bool:
-    """读取指定协议的独立代理开关（默认 OpenAI 走代理、百度直连），兼容旧版 use_proxy。"""
-    target = provider or ("baidu_parser" if cfg.get("provider") == "baidu_parser" else "openai")
-    field = "baidu_use_proxy" if target == "baidu_parser" else "openai_use_proxy"
+    """读取指定协议的独立代理开关（默认 OpenAI 走代理、百度与 AI Studio 直连），兼容旧版 use_proxy。"""
+    target = _normalize_provider(provider or cfg.get("provider"))
+    field_map = {
+        "openai": "openai_use_proxy",
+        "baidu_parser": "baidu_use_proxy",
+        "aistudio_parser": "aistudio_use_proxy",
+    }
+    field = field_map[target]
     if field in cfg:
         return bool(cfg[field])
-    if "use_proxy" in cfg and target == ("baidu_parser" if cfg.get("provider") == "baidu_parser" else "openai"):
+    if "use_proxy" in cfg and target == _normalize_provider(cfg.get("provider")) and target != "aistudio_parser":
         return bool(cfg["use_proxy"])
-    return target != "baidu_parser"
+    return target == "openai"
 
 
 def _make_opener(use_proxy: bool):
@@ -672,7 +698,7 @@ def call_baidu_paddle_vl_parser(
     if is_cancelled and is_cancelled():
         return None
     if status_cb:
-        status_cb("正在提交百度 PaddleOCR-VL 任务...")
+        status_cb("正在提交百度千帆任务...")
     submit_payload = _baidu_post_form(opener, BAIDU_PARSER_SUBMIT_URL, key, submit_fields, min(30, timeout))
     task_id = str((submit_payload.get("result") or {}).get("task_id") or "").strip()
     if not task_id:
@@ -718,7 +744,194 @@ def call_baidu_paddle_vl_parser(
 
         if status_cb:
             desc = "排队中" if status == "pending" else "解析中"
-            status_cb(f"百度 PaddleOCR-VL {desc}...")
+            status_cb(f"百度千帆{desc}...")
+
+
+def _build_multipart_form(
+    fields: dict[str, str],
+    file_field: str,
+    filename: str,
+    file_bytes: bytes,
+    content_type: str = "image/png",
+) -> tuple[bytes, str]:
+    """纯标准库构造 multipart/form-data 请求体。"""
+    boundary = f"----MyOCRBoundary{uuid.uuid4().hex}"
+    parts: list[bytes] = []
+    for name, value in fields.items():
+        parts.append(
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="{name}"\r\n\r\n'
+                f"{value}\r\n"
+            ).encode("utf-8")
+        )
+    parts.append(
+        (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n"
+        ).encode("utf-8")
+        + file_bytes
+        + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+def _aistudio_read_json(opener, req: urllib.request.Request, timeout: float) -> dict:
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        raw_err = ""
+        try:
+            raw_err = e.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        raise RuntimeError(f"HTTP {e.code}: {raw_err[:200].strip() or e.reason}") from None
+
+    try:
+        payload = json.loads(raw)
+    except Exception:
+        raise ValueError(f"百度飞桨返回非 JSON 响应：{raw[:200].strip()}") from None
+    code = payload.get("code")
+    if code not in (None, 0):
+        raise RuntimeError(f"code={code}，{payload.get('msg') or payload.get('message') or ''}")
+    return payload
+
+
+def _extract_aistudio_jsonl_markdown(jsonl_text: str) -> str:
+    texts: list[str] = []
+    for line in jsonl_text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        item = json.loads(line)
+        result = item.get("result") or {}
+        for res in result.get("layoutParsingResults") or []:
+            md_text = ((res.get("markdown") or {}).get("text") or "").strip()
+            if md_text:
+                texts.append(md_text)
+    return "\n\n".join(texts).strip()
+
+
+def call_aistudio_paddle_vl_parser(
+    api_key: str,
+    image_bytes: bytes,
+    model: str = AISTUDIO_DEFAULT_MODEL,
+    mode: str = "ocr",
+    timeout: int = 60,
+    use_proxy: bool = False,
+    status_cb=None,
+    is_cancelled=None,
+) -> str | None:
+    """调用百度飞桨（AI Studio）托管 PaddleOCR-VL 异步解析接口（提交 → 渐进轮询 → 解析 JSONL/Markdown）。"""
+    token = api_key.strip()
+    if not token:
+        raise ValueError("请先填写百度飞桨访问令牌")
+    model_name = model.strip() or AISTUDIO_DEFAULT_MODEL
+
+    opener = _make_opener(use_proxy)
+    deadline = time.monotonic() + max(10, timeout)
+
+    optional_payload = {
+        "useDocOrientationClassify": False,
+        "useDocUnwarping": False,
+        "useChartRecognition": mode == "chart",
+    }
+    body, content_type = _build_multipart_form(
+        {
+            "model": model_name,
+            "optionalPayload": json.dumps(optional_payload),
+        },
+        file_field="file",
+        filename="snip.png",
+        file_bytes=image_bytes,
+        content_type="image/png",
+    )
+
+    if is_cancelled and is_cancelled():
+        return None
+    if status_cb:
+        status_cb(f"正在提交百度飞桨 {model_name} 任务...")
+
+    submit_req = urllib.request.Request(
+        AISTUDIO_JOB_URL,
+        data=body,
+        headers={
+            "Authorization": f"bearer {token}",
+            "Content-Type": content_type,
+            "Connection": "close",
+        },
+        method="POST",
+    )
+    submit_payload = _aistudio_read_json(opener, submit_req, min(30, timeout))
+    job_id = str((submit_payload.get("data") or {}).get("jobId") or "").strip()
+    if not job_id:
+        raise ValueError(f"提交成功但未返回 jobId：{submit_payload}")
+
+    attempt = 0
+    while True:
+        if is_cancelled and is_cancelled():
+            return None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"等待百度飞桨解析结果超时（{timeout}s），jobId={job_id}")
+        interval = 1.0 if attempt < 5 else 2.0
+        time.sleep(min(interval, max(0.2, remaining)))
+        attempt += 1
+
+        if is_cancelled and is_cancelled():
+            return None
+        poll_req = urllib.request.Request(
+            f"{AISTUDIO_JOB_URL}/{urllib.parse.quote(job_id, safe='')}",
+            headers={
+                "Authorization": f"bearer {token}",
+                "Connection": "close",
+            },
+            method="GET",
+        )
+        poll_payload = _aistudio_read_json(
+            opener, poll_req, max(5.0, min(20.0, deadline - time.monotonic()))
+        )
+        data = poll_payload.get("data") or {}
+        state = str(data.get("state") or "").lower()
+
+        if state == "done":
+            if is_cancelled and is_cancelled():
+                return None
+            result_url = data.get("resultUrl") or {}
+            jsonl_url = str(result_url.get("jsonUrl") or "").strip()
+            md_url = str(result_url.get("markdownUrl") or "").strip()
+            if not jsonl_url and not md_url:
+                raise ValueError(f"解析完成但未返回结果链接：{data}")
+            if status_cb:
+                status_cb("正在下载百度飞桨解析结果...")
+            target_url = jsonl_url or md_url
+            res_req = urllib.request.Request(target_url, headers={"Connection": "close"}, method="GET")
+            try:
+                with opener.open(res_req, timeout=max(5.0, min(30.0, deadline - time.monotonic()))) as res_resp:
+                    text_body = res_resp.read().decode("utf-8", errors="replace")
+            except urllib.error.HTTPError as e:
+                raise RuntimeError(f"下载解析结果失败：HTTP {e.code} {e.reason}") from None
+            if jsonl_url:
+                return _extract_aistudio_jsonl_markdown(text_body)
+            return text_body.strip()
+
+        if state == "failed":
+            raise RuntimeError(f"百度飞桨解析失败：{data.get('errorMsg') or '未知错误'}")
+
+        if status_cb:
+            if state == "running":
+                prog = data.get("extractProgress") or {}
+                total = prog.get("totalPages")
+                extracted = prog.get("extractedPages")
+                if total is not None and extracted is not None:
+                    status_cb(f"百度飞桨解析中（{extracted}/{total}）...")
+                else:
+                    status_cb("百度飞桨解析中...")
+            else:
+                status_cb("百度飞桨排队中...")
 
 
 def run_online_ocr(
@@ -729,13 +942,25 @@ def run_online_ocr(
     is_cancelled=None,
 ) -> str | None:
     timeout = _to_int(cfg.get("timeout"), 60)
-    if cfg.get("provider") == "baidu_parser":
+    provider = _normalize_provider(cfg.get("provider"))
+    if provider == "baidu_parser":
         return call_baidu_paddle_vl_parser(
             get_provider_api_key(cfg, "baidu_parser"),
             image_bytes,
             mode=mode,
             timeout=timeout,
             use_proxy=get_provider_use_proxy(cfg, "baidu_parser"),
+            status_cb=status_cb,
+            is_cancelled=is_cancelled,
+        )
+    if provider == "aistudio_parser":
+        return call_aistudio_paddle_vl_parser(
+            get_provider_api_key(cfg, "aistudio_parser"),
+            image_bytes,
+            model=str(cfg.get("aistudio_model", AISTUDIO_DEFAULT_MODEL)),
+            mode=mode,
+            timeout=timeout,
+            use_proxy=get_provider_use_proxy(cfg, "aistudio_parser"),
             status_cb=status_cb,
             is_cancelled=is_cancelled,
         )
@@ -1081,27 +1306,40 @@ class ApiSettingsDialog:
         ttk.Label(group, text="接口协议：").grid(row=0, column=0, sticky="w", pady=4)
         prov_frame = ttk.Frame(group)
         prov_frame.grid(row=0, column=1, sticky="w", pady=4)
-        init_provider = "baidu_parser" if current_cfg.get("provider") == "baidu_parser" else "openai"
+        init_provider = _normalize_provider(current_cfg.get("provider"))
         self._keys = {
             "openai": get_provider_api_key(current_cfg, "openai"),
             "baidu_parser": get_provider_api_key(current_cfg, "baidu_parser"),
+            "aistudio_parser": get_provider_api_key(current_cfg, "aistudio_parser"),
         }
         self._proxies = {
             "openai": get_provider_use_proxy(current_cfg, "openai"),
             "baidu_parser": get_provider_use_proxy(current_cfg, "baidu_parser"),
+            "aistudio_parser": get_provider_use_proxy(current_cfg, "aistudio_parser"),
+        }
+        self._models = {
+            "openai": str(current_cfg.get("api_model", "")),
+            "aistudio_parser": str(current_cfg.get("aistudio_model", AISTUDIO_DEFAULT_MODEL)).strip() or AISTUDIO_DEFAULT_MODEL,
         }
         self._active_provider = init_provider
         self.provider_var = tk.StringVar(value=init_provider)
         ttk.Radiobutton(
             prov_frame,
-            text="OpenAI 兼容接口",
+            text="OpenAI 兼容",
             value="openai",
             variable=self.provider_var,
             command=self._sync_provider_ui,
-        ).pack(side="left", padx=(0, 12))
+        ).pack(side="left", padx=(0, 10))
         ttk.Radiobutton(
             prov_frame,
-            text="百度 PaddleOCR-VL 解析",
+            text="百度飞桨",
+            value="aistudio_parser",
+            variable=self.provider_var,
+            command=self._sync_provider_ui,
+        ).pack(side="left", padx=(0, 10))
+        ttk.Radiobutton(
+            prov_frame,
+            text="百度千帆",
             value="baidu_parser",
             variable=self.provider_var,
             command=self._sync_provider_ui,
@@ -1115,11 +1353,12 @@ class ApiSettingsDialog:
 
         self.model_label = ttk.Label(group, text="模型名称：")
         self.model_label.grid(row=2, column=0, sticky="w", pady=4)
-        self.model_var = tk.StringVar(value=str(current_cfg.get("api_model", "")))
+        self.model_var = tk.StringVar(value=self._models.get(init_provider, ""))
         self.model_entry = ttk.Entry(group, textvariable=self.model_var)
         self.model_entry.grid(row=2, column=1, sticky="ew", pady=4)
 
-        ttk.Label(group, text="API Key：").grid(row=3, column=0, sticky="w", pady=4)
+        self.key_label = ttk.Label(group, text="API Key：")
+        self.key_label.grid(row=3, column=0, sticky="w", pady=4)
         key_frame = ttk.Frame(group)
         key_frame.grid(row=3, column=1, sticky="ew", pady=4)
         key_frame.columnconfigure(0, weight=1)
@@ -1156,25 +1395,41 @@ class ApiSettingsDialog:
         self.win.focus_force()
 
     def _sync_provider_ui(self) -> None:
-        new_provider = self.provider_var.get()
+        new_provider = _normalize_provider(self.provider_var.get())
         if new_provider != self._active_provider:
-            # 切换协议时分别保存/切换各自的 API Key 与代理开关，避免互相覆盖
+            # 切换协议时分别保存/切换各自的 API Key、代理开关与模型名，避免互相覆盖
             self._keys[self._active_provider] = self.key_var.get().strip()
             self._proxies[self._active_provider] = bool(self.proxy_var.get())
+            if self._active_provider in self._models:
+                self._models[self._active_provider] = self.model_var.get().strip()
             self._active_provider = new_provider
             self.key_var.set(self._keys.get(new_provider, ""))
-            self.proxy_var.set(self._proxies.get(new_provider, new_provider != "baidu_parser"))
+            self.proxy_var.set(self._proxies.get(new_provider, new_provider == "openai"))
+            if new_provider in self._models:
+                self.model_var.set(self._models[new_provider])
 
-        is_baidu = new_provider == "baidu_parser"
-        if is_baidu:
+        if new_provider == "baidu_parser":
             self.url_label.grid_remove()
             self.url_entry.grid_remove()
             self.model_label.grid_remove()
             self.model_entry.grid_remove()
+            self.key_label.configure(text="API Key：")
             self.hint_label.configure(
                 text=(
-                    f"说明：使用百度异步 PaddleOCR-VL 1.8 解析接口（仅需 bce-v3/... API Key，建议取消勾选代理）；"
-                    f"两协议 Key 独立保存于 {CONFIG_PATH.name}，快捷键 {HOTKEY_LABEL}。"
+                    f"说明：使用百度千帆异步 PaddleOCR-VL 1.8 解析接口（仅需 bce-v3/... API Key，建议取消勾选代理）；"
+                    f"各协议凭证独立保存于 {CONFIG_PATH.name}，快捷键 {HOTKEY_LABEL}。"
+                )
+            )
+        elif new_provider == "aistudio_parser":
+            self.url_label.grid_remove()
+            self.url_entry.grid_remove()
+            self.model_label.grid()
+            self.model_entry.grid()
+            self.key_label.configure(text="访问令牌：")
+            self.hint_label.configure(
+                text=(
+                    f"说明：使用百度飞桨托管接口（{AISTUDIO_JOB_URL}），填写访问令牌（建议取消勾选代理）；"
+                    f"各协议凭证独立保存于 {CONFIG_PATH.name}，快捷键 {HOTKEY_LABEL}。"
                 )
             )
         else:
@@ -1182,8 +1437,9 @@ class ApiSettingsDialog:
             self.url_entry.grid()
             self.model_label.grid()
             self.model_entry.grid()
+            self.key_label.configure(text="API Key：")
             self.hint_label.configure(
-                text=f"说明：两协议 API Key 独立明文保存在同目录 {CONFIG_PATH.name}；快捷键 {HOTKEY_LABEL}。"
+                text=f"说明：各协议凭证独立明文保存在同目录 {CONFIG_PATH.name}；快捷键 {HOTKEY_LABEL}。"
             )
         # 按实际 DPI 缩放后的内容需求动态设置尺寸与最小尺寸，避免底部按钮被裁切
         self.win.update_idletasks()
@@ -1198,22 +1454,29 @@ class ApiSettingsDialog:
         self.toggle_btn.configure(text="隐藏" if self._show_key else "显示")
 
     def _on_save(self) -> None:
-        provider = self.provider_var.get()
+        provider = _normalize_provider(self.provider_var.get())
         self._keys[self._active_provider] = self.key_var.get().strip()
         self._proxies[self._active_provider] = bool(self.proxy_var.get())
+        if self._active_provider in self._models:
+            self._models[self._active_provider] = self.model_var.get().strip()
         url = self.url_var.get().strip()
-        model = self.model_var.get().strip()
+        openai_model = self._models["openai"].strip()
+        aistudio_model = self._models["aistudio_parser"].strip() or AISTUDIO_DEFAULT_MODEL
         api_key = self._keys.get(provider, "")
 
         if provider == "baidu_parser":
             if not api_key:
                 messagebox.showwarning("参数校验失败", "请填写百度千帆 API Key（bce-v3/...）。", parent=self.win)
                 return
+        elif provider == "aistudio_parser":
+            if not api_key:
+                messagebox.showwarning("参数校验失败", "请填写百度飞桨访问令牌。", parent=self.win)
+                return
         else:
             if not url or not (url.startswith("http://") or url.startswith("https://")):
                 messagebox.showwarning("参数校验失败", "请输入有效的接口地址（以 http:// 或 https:// 开头）。", parent=self.win)
                 return
-            if not model:
+            if not openai_model:
                 messagebox.showwarning("参数校验失败", "模型名称不能为空。", parent=self.win)
                 return
 
@@ -1226,11 +1489,14 @@ class ApiSettingsDialog:
             {
                 "provider": provider,
                 "api_base_url": url,
-                "api_model": model,
+                "api_model": openai_model,
+                "aistudio_model": aistudio_model,
                 "openai_api_key": self._keys["openai"],
                 "baidu_api_key": self._keys["baidu_parser"],
+                "aistudio_api_key": self._keys["aistudio_parser"],
                 "openai_use_proxy": self._proxies["openai"],
                 "baidu_use_proxy": self._proxies["baidu_parser"],
+                "aistudio_use_proxy": self._proxies["aistudio_parser"],
                 "timeout": timeout,
             }
         )
@@ -1261,7 +1527,7 @@ class ResultWindow:
         self.event_queue = event_queue
         self._get_cfg = get_cfg
         self.last_image: bytes | None = None
-        self._baidu_cache: tuple[bytes, bool, str] | None = None  # (img_bytes, with_chart, text)
+        self._parser_cache: tuple[str, str, bytes, bool, str] | None = None  # (provider, model_key, img_bytes, with_chart, text)
         self._active_mode: str | None = None
         self._request_id = 0
         self._mode_buttons: dict[str, tk.Button] = {}
@@ -1424,11 +1690,22 @@ class ResultWindow:
         if mode not in MODES:
             mode = "ocr"
 
-        is_baidu = cfg.get("provider") == "baidu_parser"
+        provider = _normalize_provider(cfg.get("provider"))
+        is_async_parser = provider in ("baidu_parser", "aistudio_parser")
+        model_key = (
+            (str(cfg.get("aistudio_model", AISTUDIO_DEFAULT_MODEL)).strip() or AISTUDIO_DEFAULT_MODEL)
+            if provider == "aistudio_parser"
+            else "paddle-vl-parser"
+        )
         want_chart = mode == "chart"
-        if is_baidu and self._baidu_cache is not None:
-            cached_img, cached_chart, cached_text = self._baidu_cache
-            if img_bytes is cached_img and (not want_chart or cached_chart):
+        if is_async_parser and self._parser_cache is not None:
+            cached_prov, cached_model, cached_img, cached_chart, cached_text = self._parser_cache
+            if (
+                cached_prov == provider
+                and cached_model == model_key
+                and img_bytes is cached_img
+                and (not want_chart or cached_chart)
+            ):
                 # 递增 _request_id 立即作废在途请求，防止旧异步返回后覆写当前复用结果
                 self._request_id += 1
                 self._active_mode = mode
@@ -1436,12 +1713,14 @@ class ResultWindow:
                 self._set_text(cached_text)
                 if self.auto_copy_var.get() and cached_text:
                     self._set_clipboard(cached_text)
-                self._set_status("已复用当前百度解析结果（避免重复提交）")
+                self._set_status("已复用当前解析结果（避免重复提交）")
                 self.show()
                 return
 
-        if img_bytes is not self.last_image or not is_baidu:
-            self._baidu_cache = None
+        if img_bytes is not self.last_image or not is_async_parser or (
+            self._parser_cache is not None and self._parser_cache[:2] != (provider, model_key)
+        ):
+            self._parser_cache = None
 
         self.last_image = img_bytes
         self._active_mode = mode
@@ -1465,7 +1744,7 @@ class ResultWindow:
                 if text is None:
                     return
                 # 缓存条目随事件回传主线程写入，避免子线程与主线程竞态覆写
-                cache_entry = (img_bytes, want_chart, text) if is_baidu else None
+                cache_entry = (provider, model_key, img_bytes, want_chart, text) if is_async_parser else None
                 self.event_queue.put(("ocr_ok", req_id, text, time.monotonic() - t0, cache_entry))
             except Exception as e:
                 self.event_queue.put(("ocr_err", req_id, str(e)))
@@ -1477,11 +1756,11 @@ class ResultWindow:
             return
         self._set_status(msg)
 
-    def on_ocr_ok(self, req_id: int, text: str, elapsed: float, baidu_cache_entry=None) -> None:
+    def on_ocr_ok(self, req_id: int, text: str, elapsed: float, parser_cache_entry=None) -> None:
         if req_id != self._request_id:
             return
-        if baidu_cache_entry is not None:
-            self._baidu_cache = baidu_cache_entry
+        if parser_cache_entry is not None:
+            self._parser_cache = parser_cache_entry
         self._set_status(f"识别完成（{elapsed:.2f}s）")
         self._set_text(text)
         if self.auto_copy_var.get() and text:
