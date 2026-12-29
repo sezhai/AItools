@@ -124,6 +124,12 @@ AISTUDIO_JOB_URL = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs"
 AISTUDIO_DEFAULT_MODEL = "PaddleOCR-VL-1.8"
 PROVIDERS = ("openai", "aistudio_parser", "baidu_parser")
 
+TRANSLATE_SYSTEM_PROMPT = (
+    "你是专业学术翻译助手。请将用户提供的外文准确翻译为自然、严谨的简体中文。"
+    "严格保留原有段落换行、Markdown 表格结构、LaTeX 数学公式、代码、数字与专有名词缩写；"
+    "若夹杂少量简体中文请保持原样。仅输出译文，不要添加任何解释、注释或前后缀。"
+)
+
 DEFAULT_CONFIG: dict = {
     "provider": "openai",  # "openai" | "aistudio_parser" | "baidu_parser"
     "api_base_url": "",
@@ -135,6 +141,10 @@ DEFAULT_CONFIG: dict = {
     "openai_use_proxy": True,
     "baidu_use_proxy": False,
     "aistudio_use_proxy": False,
+    "trans_base_url": "",
+    "trans_model": "",
+    "trans_api_key": "",
+    "trans_use_proxy": True,
     "timeout": 60,
 }
 
@@ -489,37 +499,24 @@ def build_chat_url(base_url: str) -> str:
     return f"{url}/v1/chat/completions"
 
 
-def call_vision_api(
+def is_primarily_chinese(text: str) -> bool:
+    """粗略判断文本是否主要为中文（避免误跳过日文/韩文或中英混排短句）。"""
+    cjk = len(re.findall(r"[\u4e00-\u9fff]", text))
+    kana_hangul = len(re.findall(r"[\u3040-\u30ff\uac00-\ud7af]", text))
+    if kana_hangul >= 2:
+        return False
+    latin_other = len(re.findall(r"[A-Za-z\u00c0-\u024f\u0400-\u04ff\u0370-\u03ff]", text))
+    total = cjk + latin_other + kana_hangul
+    return total > 0 and cjk >= 2 and (cjk / total) >= 0.70
+
+
+def _post_openai_chat(
     base_url: str,
-    model: str,
     api_key: str,
-    image_bytes: bytes,
-    mode: str = "ocr",
+    payload: dict,
     timeout: int = 60,
     use_proxy: bool = True,
-    max_tokens: int = 4096,
 ) -> str:
-    _, prompt = MODES.get(mode, MODES["ocr"])
-    b64_img = base64.b64encode(image_bytes).decode("ascii")
-
-    payload = {
-        "model": model.strip(),
-        "temperature": 0.0,
-        "max_tokens": max_tokens,
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": f"data:image/png;base64,{b64_img}"},
-                    },
-                    {"type": "text", "text": prompt},
-                ],
-            }
-        ],
-    }
-
     headers = {"Content-Type": "application/json", "Connection": "close"}
     if api_key.strip():
         headers["Authorization"] = f"Bearer {api_key.strip()}"
@@ -567,6 +564,80 @@ def call_vision_api(
         ]
         return "".join(parts).strip()
     return str(content or "").strip()
+
+
+def call_vision_api(
+    base_url: str,
+    model: str,
+    api_key: str,
+    image_bytes: bytes,
+    mode: str = "ocr",
+    timeout: int = 60,
+    use_proxy: bool = True,
+    max_tokens: int = 4096,
+) -> str:
+    _, prompt = MODES.get(mode, MODES["ocr"])
+    b64_img = base64.b64encode(image_bytes).decode("ascii")
+
+    payload = {
+        "model": model.strip(),
+        "temperature": 0.0,
+        "max_tokens": max_tokens,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/png;base64,{b64_img}"},
+                    },
+                    {"type": "text", "text": prompt},
+                ],
+            }
+        ],
+    }
+    return _post_openai_chat(base_url, api_key, payload, timeout=timeout, use_proxy=use_proxy)
+
+
+def resolve_translate_cfg(cfg: dict) -> tuple[str, str, str, bool, bool]:
+    """解析翻译接口配置（独立配置优先，三项均留空时复用 OpenAI 兼容 OCR 配置）。
+
+    返回：(base_url, model, api_key, use_proxy, is_fallback)
+    """
+    t_url = str(cfg.get("trans_base_url", "")).strip()
+    t_model = str(cfg.get("trans_model", "")).strip()
+    t_key = str(cfg.get("trans_api_key", "")).strip()
+    t_proxy = bool(cfg.get("trans_use_proxy", True))
+    if t_url or t_model or t_key:
+        return t_url, t_model, t_key, t_proxy, False
+    return (
+        str(cfg.get("api_base_url", "")).strip(),
+        str(cfg.get("api_model", "")).strip(),
+        get_provider_api_key(cfg, "openai"),
+        get_provider_use_proxy(cfg, "openai"),
+        True,
+    )
+
+
+def call_translate_api(
+    base_url: str,
+    model: str,
+    api_key: str,
+    text: str,
+    timeout: int = 60,
+    use_proxy: bool = True,
+    max_tokens: int = 4096,
+) -> str:
+    payload = {
+        "model": model.strip(),
+        "temperature": 0.0,
+        "max_tokens": max_tokens,
+        "messages": [
+            {"role": "system", "content": TRANSLATE_SYSTEM_PROMPT},
+            {"role": "user", "content": text},
+        ],
+    }
+    return _post_openai_chat(base_url, api_key, payload, timeout=timeout, use_proxy=use_proxy)
 
 
 def _normalize_provider(val: str | None) -> str:
@@ -1380,6 +1451,33 @@ class ApiSettingsDialog:
         self.proxy_var = tk.BooleanVar(value=self._proxies[init_provider])
         ttk.Checkbutton(group, text="允许走系统代理", variable=self.proxy_var).grid(row=5, column=1, sticky="w", pady=4)
 
+        trans_group = ttk.LabelFrame(outer, text="外文翻译接口（OpenAI 兼容，留空复用上方 OpenAI 配置）", padding=10)
+        trans_group.pack(fill="x", pady=(10, 0))
+        trans_group.columnconfigure(1, weight=1)
+
+        ttk.Label(trans_group, text="接口地址：").grid(row=0, column=0, sticky="w", pady=3)
+        self.trans_url_var = tk.StringVar(value=str(current_cfg.get("trans_base_url", "")))
+        ttk.Entry(trans_group, textvariable=self.trans_url_var).grid(row=0, column=1, sticky="ew", pady=3)
+
+        ttk.Label(trans_group, text="模型名称：").grid(row=1, column=0, sticky="w", pady=3)
+        self.trans_model_var = tk.StringVar(value=str(current_cfg.get("trans_model", "")))
+        ttk.Entry(trans_group, textvariable=self.trans_model_var).grid(row=1, column=1, sticky="ew", pady=3)
+
+        ttk.Label(trans_group, text="API Key：").grid(row=2, column=0, sticky="w", pady=3)
+        tkey_frame = ttk.Frame(trans_group)
+        tkey_frame.grid(row=2, column=1, sticky="ew", pady=3)
+        tkey_frame.columnconfigure(0, weight=1)
+        self.trans_key_var = tk.StringVar(value=str(current_cfg.get("trans_api_key", "")))
+        self.trans_key_entry = ttk.Entry(tkey_frame, textvariable=self.trans_key_var, show="*")
+        self.trans_key_entry.grid(row=0, column=0, sticky="ew")
+        self._show_trans_key = False
+        self.trans_toggle_btn = ttk.Button(tkey_frame, text="显示", width=6, command=self._toggle_trans_key)
+        self.trans_toggle_btn.grid(row=0, column=1, padx=(6, 0))
+
+        ttk.Label(trans_group, text="网络选项：").grid(row=3, column=0, sticky="w", pady=3)
+        self.trans_proxy_var = tk.BooleanVar(value=bool(current_cfg.get("trans_use_proxy", True)))
+        ttk.Checkbutton(trans_group, text="允许走系统代理", variable=self.trans_proxy_var).grid(row=3, column=1, sticky="w", pady=3)
+
         self.hint_label = ttk.Label(outer, foreground="#666666", wraplength=520)
         self.hint_label.pack(fill="x", pady=(8, 6))
 
@@ -1453,6 +1551,11 @@ class ApiSettingsDialog:
         self.key_entry.configure(show="" if self._show_key else "*")
         self.toggle_btn.configure(text="隐藏" if self._show_key else "显示")
 
+    def _toggle_trans_key(self) -> None:
+        self._show_trans_key = not self._show_trans_key
+        self.trans_key_entry.configure(show="" if self._show_trans_key else "*")
+        self.trans_toggle_btn.configure(text="隐藏" if self._show_trans_key else "显示")
+
     def _on_save(self) -> None:
         provider = _normalize_provider(self.provider_var.get())
         self._keys[self._active_provider] = self.key_var.get().strip()
@@ -1463,6 +1566,10 @@ class ApiSettingsDialog:
         openai_model = self._models["openai"].strip()
         aistudio_model = self._models["aistudio_parser"].strip() or AISTUDIO_DEFAULT_MODEL
         api_key = self._keys.get(provider, "")
+        trans_url = self.trans_url_var.get().strip()
+        trans_model = self.trans_model_var.get().strip()
+        trans_key = self.trans_key_var.get().strip()
+        trans_proxy = bool(self.trans_proxy_var.get())
 
         if provider == "baidu_parser":
             if not api_key:
@@ -1478,6 +1585,14 @@ class ApiSettingsDialog:
                 return
             if not openai_model:
                 messagebox.showwarning("参数校验失败", "模型名称不能为空。", parent=self.win)
+                return
+
+        if trans_url or trans_model or trans_key:
+            if not trans_url or not (trans_url.startswith("http://") or trans_url.startswith("https://")):
+                messagebox.showwarning("参数校验失败", "请输入有效的翻译接口地址（以 http:// 或 https:// 开头），或三项全部留空。", parent=self.win)
+                return
+            if not trans_model:
+                messagebox.showwarning("参数校验失败", "请填写翻译模型名称，或将翻译三项全部留空。", parent=self.win)
                 return
 
         timeout = max(5, min(600, _to_int(self.timeout_var.get(), 60)))
@@ -1497,6 +1612,10 @@ class ApiSettingsDialog:
                 "openai_use_proxy": self._proxies["openai"],
                 "baidu_use_proxy": self._proxies["baidu_parser"],
                 "aistudio_use_proxy": self._proxies["aistudio_parser"],
+                "trans_base_url": trans_url,
+                "trans_model": trans_model,
+                "trans_api_key": trans_key,
+                "trans_use_proxy": trans_proxy,
                 "timeout": timeout,
             }
         )
@@ -1530,6 +1649,10 @@ class ResultWindow:
         self._parser_cache: tuple[str, str, bytes, bool, str] | None = None  # (provider, model_key, img_bytes, with_chart, text)
         self._active_mode: str | None = None
         self._request_id = 0
+        self._trans_req_id = 0
+        self._translating = False
+        self._translate_pair: tuple[str, str] | None = None  # (source_text, translated_text)
+        self._trans_cache: tuple[tuple[str, str], str, str] | None = None  # ((url, model), src_text, translated_text)
         self._mode_buttons: dict[str, tk.Button] = {}
 
         self.win = tk.Toplevel(root)
@@ -1585,17 +1708,20 @@ class ResultWindow:
         )
         scroll = ttk.Scrollbar(editor_frame, orient="vertical", command=self.editor.yview)
         self.editor.configure(yscrollcommand=scroll.set)
+        self.editor.bind("<<Modified>>", self._on_editor_modified)
         self.editor.grid(row=0, column=0, sticky="nsew")
         scroll.grid(row=0, column=1, sticky="ns")
 
-        # 底部 3 等宽快捷按钮
+        # 底部 4 等宽快捷按钮（与顶部 4 模式按钮对齐）
         tool_bar = tk.Frame(container, bg="#F3F3F3")
         tool_bar.grid(row=2, column=0, sticky="ew", pady=(8, 6))
         actions = [
             ("清除格式", self.clear_formatting),
             ("繁简互转", self.toggle_zh_script),
+            ("外文翻译", self.translate_text),
             ("复制全文", self.copy_text),
         ]
+        self._translate_btn: tk.Button | None = None
         for i, (label, cmd) in enumerate(actions):
             tool_bar.columnconfigure(i, weight=1, uniform="bot")
             btn = tk.Button(
@@ -1611,7 +1737,9 @@ class ResultWindow:
                 pady=4,
                 command=cmd,
             )
-            btn.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 4, 4 if i < 2 else 0))
+            btn.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 4, 4 if i < 3 else 0))
+            if label == "外文翻译":
+                self._translate_btn = btn
 
         # 底行：左自动复制，右状态提示
         bottom = tk.Frame(container, bg="#F3F3F3")
@@ -1676,6 +1804,25 @@ class ResultWindow:
     def set_topmost(self, enabled: bool) -> None:
         self.win.attributes("-topmost", enabled)
 
+    def _on_editor_modified(self, _event=None) -> None:
+        if not self.editor.edit_modified():
+            return
+        self.editor.edit_modified(False)
+        if self._translate_pair is not None and not self._translating:
+            if self._get_text() != self._translate_pair[1]:
+                self._translate_pair = None
+                if self._translate_btn is not None:
+                    self._translate_btn.configure(text="外文翻译")
+
+    def _reset_translate_state(self, clear_cache: bool = True) -> None:
+        self._trans_req_id += 1
+        self._translating = False
+        self._translate_pair = None
+        if clear_cache:
+            self._trans_cache = None
+        if self._translate_btn is not None:
+            self._translate_btn.configure(text="外文翻译", state="normal")
+
     def recognize(self, img_bytes: bytes | None, mode: str = "ocr") -> None:
         if not img_bytes:
             self._style_mode_buttons(self._active_mode)
@@ -1708,6 +1855,7 @@ class ResultWindow:
             ):
                 # 递增 _request_id 立即作废在途请求，防止旧异步返回后覆写当前复用结果
                 self._request_id += 1
+                self._reset_translate_state()
                 self._active_mode = mode
                 self._style_mode_buttons(mode)
                 self._set_text(cached_text)
@@ -1725,6 +1873,7 @@ class ResultWindow:
         self.last_image = img_bytes
         self._active_mode = mode
         self._request_id += 1
+        self._reset_translate_state()
         req_id = self._request_id
         self._style_mode_buttons(mode)
         self._set_status(f"正在使用 [{MODES[mode][0]}] 模式识别...")
@@ -1775,6 +1924,7 @@ class ResultWindow:
         text = self._get_text()
         if not text:
             return
+        self._reset_translate_state()
         updated = strip_whitespace_and_newlines(text)
         self._set_text(updated)
         if self.auto_copy_var.get() and updated:
@@ -1791,10 +1941,112 @@ class ResultWindow:
             self._set_status(f"处理失败：{e}", is_error=True)
             return
         if updated != text:
+            self._reset_translate_state()
             self._set_text(updated)
             if self.auto_copy_var.get():
                 self._set_clipboard(updated)
         self._set_status(msg)
+
+    def translate_text(self) -> None:
+        if self._translating:
+            return
+        text = self._get_text()
+        if not text.strip():
+            return
+        # 若当前正是上次翻译结果，点击「恢复原文」一键切回（保留译文缓存）
+        if self._translate_pair is not None and text == self._translate_pair[1]:
+            src_text = self._translate_pair[0]
+            self._reset_translate_state(clear_cache=False)
+            self.editor.edit_separator()
+            self._set_text(src_text)
+            self.editor.edit_modified(False)
+            if self.auto_copy_var.get() and src_text:
+                self._set_clipboard(src_text)
+            self._set_status("已恢复原文")
+            return
+
+        if is_primarily_chinese(text):
+            self._reset_translate_state()
+            self._set_status("当前内容主要为中文，无需翻译")
+            return
+
+        cfg = self._get_cfg()
+        t_url, t_model, t_key, t_proxy, is_fallback = resolve_translate_cfg(cfg)
+        if not t_url or not t_model:
+            tip = (
+                "请先在「API 设置」中配置翻译接口或 OpenAI 兼容接口"
+                if is_fallback
+                else "请完整填写翻译接口地址与模型名称"
+            )
+            self._set_status(tip, is_error=True)
+            return
+
+        cfg_key = (build_chat_url(t_url), t_model)
+        if self._trans_cache is not None:
+            cached_key, cached_src, cached_trans = self._trans_cache
+            if cached_key == cfg_key and text == cached_src:
+                self._trans_req_id += 1
+                self.editor.edit_separator()
+                self._set_text(cached_trans)
+                self._translate_pair = (cached_src, cached_trans)
+                self.editor.edit_modified(False)
+                if self._translate_btn is not None:
+                    self._translate_btn.configure(text="恢复原文", state="normal")
+                if self.auto_copy_var.get() and cached_trans:
+                    self._set_clipboard(cached_trans)
+                self._set_status("已复用当前译文（避免重复提交）")
+                return
+
+        timeout = _to_int(cfg.get("timeout"), 60)
+        self._trans_req_id += 1
+        req_id = self._trans_req_id
+        self._translating = True
+        self._translate_pair = None
+        if self._translate_btn is not None:
+            self._translate_btn.configure(text="翻译中...", state="disabled")
+        self._set_status("正在翻译为简体中文...")
+
+        def worker() -> None:
+            t0 = time.monotonic()
+            try:
+                translated = call_translate_api(
+                    t_url, t_model, t_key, text, timeout=timeout, use_proxy=t_proxy
+                )
+                self.event_queue.put(("trans_ok", req_id, text, translated, time.monotonic() - t0, cfg_key))
+            except Exception as e:
+                self.event_queue.put(("trans_err", req_id, str(e)))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def on_trans_ok(self, req_id: int, src_text: str, translated: str, elapsed: float, cfg_key=None) -> None:
+        if req_id != self._trans_req_id:
+            return
+        if self._get_text() != src_text:
+            self._reset_translate_state()
+            self._set_status("文本已变动，已放弃本次译文")
+            return
+        if not translated:
+            self._reset_translate_state()
+            self._set_status("翻译失败：服务端返回空内容", is_error=True)
+            return
+        self._translating = False
+        self.editor.edit_separator()
+        self._set_text(translated)
+        self._translate_pair = (src_text, translated)
+        self.editor.edit_modified(False)
+        if cfg_key is not None:
+            self._trans_cache = (cfg_key, src_text, translated)
+        if self._translate_btn is not None:
+            self._translate_btn.configure(text="恢复原文", state="normal")
+        if self.auto_copy_var.get():
+            self._set_clipboard(translated)
+        self._set_status(f"翻译完成（{elapsed:.2f}s）")
+
+    def on_trans_err(self, req_id: int, err: str) -> None:
+        if req_id != self._trans_req_id:
+            return
+        self._reset_translate_state()
+        self._set_status(f"翻译失败：{err}", is_error=True)
 
     def copy_text(self) -> None:
         text = self._get_text()
@@ -1928,6 +2180,12 @@ def main() -> int:
                     result_win.on_ocr_ok(evt[1], evt[2], evt[3], evt[4] if len(evt) > 4 else None)
                 elif kind == "ocr_err":
                     result_win.on_ocr_err(evt[1], evt[2])
+                elif kind == "trans_ok":
+                    result_win.on_trans_ok(
+                        evt[1], evt[2], evt[3], evt[4], evt[5] if len(evt) > 5 else None
+                    )
+                elif kind == "trans_err":
+                    result_win.on_trans_err(evt[1], evt[2])
                 elif kind == "exit":
                     shutdown()
                     return
