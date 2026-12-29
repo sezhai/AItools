@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>llama.cpp 本地语音合成台（音色锁定版）</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: "Microsoft YaHei", system-ui, sans-serif; max-width: 780px; margin: 28px auto; padding: 0 20px; background: #f5f7fb; color: #1f2937; }
+    .card { background: #fff; padding: 24px 28px; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+    h2 { margin: 0 0 6px 0; font-size: 20px; }
+    .sub { font-size: 13px; color: #6b7280; margin-bottom: 18px; }
+    label { display: block; margin-top: 14px; font-weight: 600; font-size: 14px; }
+    .label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 14px; }
+    .label-row label { margin-top: 0; }
+    .meta { font-size: 12px; color: #6b7280; font-weight: normal; white-space: nowrap; }
+    .row { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+    input[type="text"], input[type="number"], select, textarea { width: 100%; padding: 9px 11px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; background: #fff; color: #1f2937; transition: border-color 0.15s, box-shadow 0.15s; }
+    input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15); }
+    input:disabled, select:disabled, textarea:disabled { background: #f3f4f6; color: #6b7280; }
+    textarea { height: 136px; resize: vertical; margin-top: 6px; line-height: 1.55; }
+    .btn { padding: 9px 14px; border: none; border-radius: 6px; font-size: 14px; cursor: pointer; white-space: nowrap; transition: background-color 0.15s, opacity 0.15s; }
+    .btn-primary { background: #2563eb; color: #fff; flex: 1; padding: 11px; font-size: 15px; font-weight: 600; }
+    .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+    .btn-primary:disabled { background: #93c5fd; cursor: not-allowed; }
+    .btn-secondary { background: #e5e7eb; color: #374151; }
+    .btn-secondary:hover:not(:disabled) { background: #d1d5db; }
+    .btn-secondary:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-accent { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .btn-accent:hover:not(:disabled) { background: #d1fae5; }
+    .btn-accent:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-danger { background: #ef4444; color: #fff; padding: 11px 18px; font-size: 15px; display: none; }
+    .btn-danger:hover:not(:disabled) { background: #dc2626; }
+    .btn-sm { padding: 4px 10px; font-size: 12px; }
+    .hint { font-size: 12px; color: #6b7280; margin-top: 6px; line-height: 1.5; }
+    .check-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; font-size: 13px; color: #374151; }
+    .check-row input { width: auto; margin: 2px 0 0 0; }
+    #anchorBar { display: none; margin-top: 10px; padding: 8px 12px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 6px; font-size: 13px; color: #065f46; align-items: center; gap: 8px; flex-wrap: wrap; }
+    #anchorBar span { flex: 1; min-width: 180px; }
+    #status { margin-top: 14px; font-size: 13px; color: #374151; padding: 9px 12px; background: #f3f4f6; border: 1px solid transparent; border-radius: 6px; line-height: 1.5; word-break: break-word; }
+    #status.ok { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
+    #status.warn { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+    #status.err { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
+    audio { width: 100%; margin-top: 14px; display: none; }
+    #download { display: none; margin-top: 10px; font-size: 14px; color: #2563eb; text-decoration: none; font-weight: 600; }
+    #download:hover { text-decoration: underline; }
+    #chunkBox { margin-top: 14px; display: none; border-top: 1px solid #e5e7eb; padding-top: 10px; }
+    .chunk-title { font-size: 13px; font-weight: 600; color: #4b5563; margin-bottom: 6px; }
+    .chunk-item { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; background: #f9fafb; margin-bottom: 6px; font-size: 13px; flex-wrap: wrap; }
+    .chunk-badge { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #dbeafe; color: #1d4ed8; white-space: nowrap; }
+    .chunk-idx { color: #6b7280; font-size: 12px; white-space: nowrap; }
+    .chunk-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1f2937; min-width: 100px; }
+    .chunk-time { color: #6b7280; font-size: 12px; white-space: nowrap; }
+    @media (max-width: 640px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>llama.cpp 本地语音合成台（音色锁定版）</h2>
+    <div class="sub">兼容 VoxCPM2 / Qwen3-TTS · 首段自动锁参考音 · 固定参考锚点 · 单句重抽 · 合并 WAV</div>
+
+    <label for="baseUrl">服务地址（填到端口号即可）</label>
+    <div class="row">
+      <input type="text" id="baseUrl" value="http://127.0.0.1:9932" placeholder="例如 http://127.0.0.1:9932">
+      <button type="button" class="btn btn-secondary" id="loadVoicesBtn">读取内置音色</button>
+    </div>
+
+    <div class="grid-3">
+      <div>
+        <label for="langSelect">文本规范化语言 (lang)</label>
+        <select id="langSelect" style="margin-top: 6px;">
+          <option value="" selected>不传 / 自动（推荐）</option>
+          <option value="zh">中文规范化 (zh)</option>
+          <option value="cmn">中文普通话 (cmn)</option>
+          <option value="en">英文 (en)</option>
+          <option value="ja">日文 (ja)</option>
+        </select>
+      </div>
+      <div>
+        <label for="chunkMode">长文本切分策略</label>
+        <select id="chunkMode" style="margin-top: 6px;">
+          <option value="0" selected>严格逐句切分（最稳，防跑偏）</option>
+          <option value="60">按句合并（约 60 字/段）</option>
+          <option value="100">按句合并（约 100 字/段）</option>
+          <option value="-1">不切分（整段发送）</option>
+        </select>
+      </div>
+      <div>
+        <label for="gapSelect">段间停顿（合并时）</label>
+        <select id="gapSelect" style="margin-top: 6px;">
+          <option value="0" selected>0 ms（无缝拼接）</option>
+          <option value="150">150 ms（轻微气口）</option>
+          <option value="300">300 ms（自然停顿）</option>
+          <option value="500">500 ms（明显停顿）</option>
+        </select>
+      </div>
+    </div>
+
+    <label for="lockMode">分段音色锁定策略（解决分段后变声的核心设置）</label>
+    <select id="lockMode" style="margin-top: 6px;">
+      <option value="auto" selected>自动（无内置音色且无参考音频时，用第 1 段音频固定锁死后续所有段）</option>
+      <option value="force">强制锁定首段（无论是否填内置音色，均用第 1 段音频克隆后续所有段）</option>
+      <option value="off">关闭（仅使用内置音色或已上传/手动锁定的参考音频）</option>
+    </select>
+
+    <label for="voiceSelect">内置音色（可选，无内置音色时请留空）</label>
+    <div class="row">
+      <select id="voiceSelect" style="width: 46%;">
+        <option value="" selected>-- 不指定（留空）--</option>
+      </select>
+      <input type="text" id="voiceInput" value="" placeholder="留空 = 走括号风格指令或参考音频" aria-label="自定义内置音色名称">
+    </div>
+
+    <label for="stylePrefix">音色/风格指令（可选，后台自动补全英文半角括号）</label>
+    <input type="text" id="stylePrefix" style="margin-top: 6px;" placeholder="例如：年轻女性温柔嗓音 — 无需手打括号，留空则识别正文开头的 (...)">
+    <div class="check-row">
+      <input type="checkbox" id="repeatTagWithRef">
+      <label for="repeatTagWithRef" style="margin:0; font-weight:normal;">使用参考音频时仍附加上述括号指令（用于尝试控制语速/情绪，默认关闭以防干扰已锁定声线）</label>
+    </div>
+
+    <div class="grid-2">
+      <div>
+        <label for="refFile">上传参考音频克隆（优先级最高，5~15 秒 WAV）</label>
+        <div class="row">
+          <input type="file" id="refFile" accept="audio/*" style="flex: 1; min-width: 0;">
+          <button type="button" class="btn btn-secondary btn-sm" id="clearRefBtn">清除</button>
+        </div>
+      </div>
+      <div>
+        <label for="seedInput">随机种子 seed（可选，辅助一致）</label>
+        <input type="number" id="seedInput" min="0" step="1" placeholder="留空 = 随机" style="margin-top: 6px;">
+      </div>
+    </div>
+
+    <div id="anchorBar">
+      <span id="anchorText"></span>
+      <button type="button" class="btn btn-secondary btn-sm" id="playAnchorBtn">试听</button>
+      <a id="dlAnchorLink" class="btn btn-secondary btn-sm" style="text-decoration:none;" download="locked_voice_ref.wav">下载</a>
+      <button type="button" class="btn btn-secondary btn-sm" id="clearAnchorBtn">解除锁定</button>
+    </div>
+
+    <div class="hint">优先级：上传参考音频 &gt; 已手动锁定的分段音频 &gt; 本轮自动截取的第 1 段音频。使用首段锁音时建议第一句保持约 5~12 秒（20~50 字），锁定的音色更稳；切分模式不会把第 N-1 段接力喂给第 N 段，避免累积漂移。按 <b>Ctrl+Enter</b> 可快速开始生成。</div>
+
+    <div class="label-row">
+      <label for="text">合成文本</label>
+      <span id="textStats" class="meta"></span>
+    </div>
+    <textarea id="text" placeholder="可直接粘贴长段中文；如未填写上方括号指令，正文开头写的英文半角 (...) 也会被自动提取并仅用于生成第 1 段音色。">(年轻女性温柔嗓音)你好，欢迎来到本地语音合成测试，现在正在用第一段建立固定音色。开启首段锁定后，后面的第二段和第三段都会固定参考第一段音频。这样整篇文章听起来就能尽量保持同一个人说话。</textarea>
+
+    <div class="row" style="margin-top: 18px;">
+      <button type="button" class="btn btn-primary" id="genBtn">生成语音</button>
+      <button type="button" class="btn btn-danger" id="stopBtn">中止</button>
+    </div>
+
+    <div id="status">就绪</div>
+    <audio id="player" controls></audio>
+    <a id="download" download="tts_output.wav">下载完整音频 (.wav)</a>
+
+    <div id="chunkBox">
+      <div class="chunk-title">分段明细（满意某段后点「设为参考音」，之后再次点「生成语音」即可全局锁定该声线）</div>
+      <div id="chunkList"></div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'llama_tts_prefs_v1';
+
+    const baseUrlEl = document.getElementById('baseUrl');
+    const loadVoicesBtn = document.getElementById('loadVoicesBtn');
+    const langSelect = document.getElementById('langSelect');
+    const chunkModeEl = document.getElementById('chunkMode');
+    const gapSelect = document.getElementById('gapSelect');
+    const lockModeEl = document.getElementById('lockMode');
+    const voiceSelect = document.getElementById('voiceSelect');
+    const voiceInput = document.getElementById('voiceInput');
+    const stylePrefixEl = document.getElementById('stylePrefix');
+    const repeatTagWithRefEl = document.getElementById('repeatTagWithRef');
+    const refFileEl = document.getElementById('refFile');
+    const clearRefBtn = document.getElementById('clearRefBtn');
+    const seedInput = document.getElementById('seedInput');
+    const anchorBar = document.getElementById('anchorBar');
+    const anchorText = document.getElementById('anchorText');
+    const playAnchorBtn = document.getElementById('playAnchorBtn');
+    const dlAnchorLink = document.getElementById('dlAnchorLink');
+    const clearAnchorBtn = document.getElementById('clearAnchorBtn');
+    const textEl = document.getElementById('text');
+    const textStatsEl = document.getElementById('textStats');
+    const genBtn = document.getElementById('genBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const statusEl = document.getElementById('status');
+    const player = document.getElementById('player');
+    const dl = document.getElementById('download');
+    const chunkBox = document.getElementById('chunkBox');
+    const chunkListEl = document.getElementById('chunkList');
+
+    // chunkItems: [{ displayText, requestText, usedRefBlob, usedRefName, isAutoAnchorSource, blob, url, elapsed, duration }]
+    let chunkItems = [];
+    let mergedUrl = null;
+    let controller = null;
+    let previewAudio = null;
+    let isBusy = false;
+
+    // 手动锁定的分段参考音频（跨多次生成持久保留）
+    let manualAnchorBlob = null;
+    let manualAnchorUrl = null;
+    let manualAnchorLabel = '';
+
+    function setStatus(msg, kind = '') {
+      statusEl.textContent = msg;
+      statusEl.className = kind;
+    }
+
+    function savePrefs() {
+      try {
+        const prefs = {
+          baseUrl: baseUrlEl.value.trim(),
+          lang: langSelect.value,
+          chunkMode: chunkModeEl.value,
+          gapMs: gapSelect.value,
+          lockMode: lockModeEl.value,
+          stylePrefix: stylePrefixEl.value,
+          repeatTagWithRef: repeatTagWithRefEl.checked,
+          seed: seedInput.value.trim()
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+      } catch {
+        // 忽略受限环境下的 localStorage 写入错误
+      }
+    }
+
+    function loadPrefs() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const p = JSON.parse(raw);
+        if (typeof p.baseUrl === 'string' && p.baseUrl) baseUrlEl.value = p.baseUrl;
+        if (typeof p.lang === 'string' && Array.from(langSelect.options).some(o => o.value === p.lang)) {
+          langSelect.value = p.lang;
+        }
+        if (typeof p.chunkMode === 'string' && Array.from(chunkModeEl.options).some(o => o.value === p.chunkMode)) {
+          chunkModeEl.value = p.chunkMode;
+        }
+        if (typeof p.gapMs === 'string' && Array.from(gapSelect.options).some(o => o.value === p.gapMs)) {
+          gapSelect.value = p.gapMs;
+        }
+        if (typeof p.lockMode === 'string' && Array.from(lockModeEl.options).some(o => o.value === p.lockMode)) {
+          lockModeEl.value = p.lockMode;
+        }
+        if (typeof p.stylePrefix === 'string') stylePrefixEl.value = p.stylePrefix;
+        if (typeof p.repeatTagWithRef === 'boolean') repeatTagWithRefEl.checked = p.repeatTagWithRef;
+        if (typeof p.seed === 'string') seedInput.value = p.seed;
+      } catch {
+        // 忽略损坏或不可访问的缓存
+      }
+    }
+
+    function getValidatedBaseUrl() {
+      const raw = baseUrlEl.value.trim().replace(/\/+$/, '');
+      if (!raw) {
+        setStatus('请先填写服务地址（例如 http://127.0.0.1:9932）。', 'err');
+        baseUrlEl.focus();
+        return null;
+      }
+      if (!/^https?:\/\//i.test(raw)) {
+        setStatus('服务地址需以 http:// 或 https:// 开头（例如 http://127.0.0.1:9932）。', 'err');
+        baseUrlEl.focus();
+        return null;
+      }
+      return raw;
+    }
+
+    function makeDownloadName(prefix = 'tts_output') {
+      const d = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      return `${prefix}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.wav`;
+    }
+
+    function normalizeStyleTag(raw) {
+      let s = raw.trim();
+      if (!s) return '';
+      while (
+        (s.startsWith('(') || s.startsWith('（')) &&
+        (s.endsWith(')') || s.endsWith('）'))
+      ) {
+        let depth = 0;
+        let wrapsAll = true;
+        for (let i = 0; i < s.length; i++) {
+          const ch = s[i];
+          if (ch === '(' || ch === '（') depth++;
+          else if (ch === ')' || ch === '）') depth--;
+          if (depth === 0 && i < s.length - 1) {
+            wrapsAll = false;
+            break;
+          }
+        }
+        if (!wrapsAll) break;
+        s = s.slice(1, -1).trim();
+      }
+      if (!s) return '';
+      const openCount = (s.match(/[（(]/g) || []).length;
+      const closeCount = (s.match(/[）)]/g) || []).length;
+      if (openCount === closeCount + 1 && /^[（(]/.test(s)) {
+        s = s.slice(1).trim();
+      } else if (closeCount === openCount + 1 && /[）)]$/.test(s)) {
+        s = s.slice(0, -1).trim();
+      }
+      if (!s) return '';
+      return `(${s})`;
+    }
+
+    function extractLeadingAsciiTag(rawText) {
+      const m = rawText.match(/^\s*(\([^()]{1,300}\))\s*([\s\S]*)$/);
+      if (m) return { tag: m[1], body: m[2] };
+      return { tag: '', body: rawText };
+    }
+
+    function splitLongSentence(text, hardLimit) {
+      if (text.length <= hardLimit) return [text];
+      const subParts = text.match(/[^，,、：:]+(?:[，,、：:]+[”’"'」）\]）】]*)?/g) || [text];
+      const res = [];
+      let buf = '';
+      for (const part of subParts) {
+        const p = part.trim();
+        if (!p) continue;
+        if (!buf) buf = p;
+        else if (buf.length + p.length <= hardLimit) buf += p;
+        else { res.push(buf); buf = p; }
+      }
+      if (buf) res.push(buf);
+      return res;
+    }
+
+    function splitIntoChunks(bodyText, modeVal) {
+      const trimmed = bodyText.trim();
+      if (!trimmed || !/[\p{L}\p{N}]/u.test(trimmed)) return [];
+      if (modeVal === -1) return [trimmed];
+
+      const rawParts = trimmed.match(/[^。！？；!?\n]+(?:[。！？；!?]+[”’"'」）\]）】]*)?/g) || [];
+      const hardLimit = modeVal > 0 ? Math.max(modeVal, 80) : 80;
+      const sentences = [];
+      for (const part of rawParts) {
+        const s = part.trim();
+        if (!/[\p{L}\p{N}]/u.test(s)) continue;
+        for (const sub of splitLongSentence(s, hardLimit)) {
+          if (/[\p{L}\p{N}]/u.test(sub)) sentences.push(sub);
+        }
+      }
+      if (modeVal === 0) return sentences;
+
+      const merged = [];
+      let buf = '';
+      for (const s of sentences) {
+        if (!buf) buf = s;
+        else if (buf.length + s.length <= modeVal) buf += s;
+        else { merged.push(buf); buf = s; }
+      }
+      if (buf) merged.push(buf);
+      return merged;
+    }
+
+    function prepareInput(rawText, modeVal) {
+      let effectiveTag = normalizeStyleTag(stylePrefixEl.value);
+      let bodyText = rawText;
+      let hasDoubleTagWarning = false;
+
+      const leading = extractLeadingAsciiTag(rawText);
+      if (!effectiveTag && leading.tag) {
+        effectiveTag = leading.tag;
+        bodyText = leading.body;
+      } else if (effectiveTag && leading.tag) {
+        hasDoubleTagWarning = true;
+      }
+
+      const chunks = splitIntoChunks(bodyText, modeVal);
+      return { effectiveTag, bodyText, chunks, hasDoubleTagWarning };
+    }
+
+    function updateTextStats() {
+      const rawText = textEl.value.trim();
+      if (!rawText) {
+        textStatsEl.textContent = '0 字';
+        return;
+      }
+      const modeVal = parseInt(chunkModeEl.value, 10);
+      const { bodyText, chunks } = prepareInput(rawText, modeVal);
+      const bodyLen = bodyText.trim().length;
+      if (chunks.length === 0) {
+        textStatsEl.textContent = `共 ${bodyLen} 字 · 无有效正文`;
+        return;
+      }
+      const firstLen = chunks[0].length;
+      const firstTip = chunks.length > 1 && firstLen < 12 ? `（首段偏短：${firstLen} 字）` : '';
+      textStatsEl.textContent = `正文 ${bodyLen} 字 · 预计 ${chunks.length} 段${firstTip}`;
+    }
+
+    // 播放主播放器时停止单段试听，避免声音重叠
+    player.addEventListener('play', () => stopPreview());
+
+    voiceSelect.onchange = () => {
+      voiceInput.value = voiceSelect.value;
+    };
+
+    voiceInput.oninput = () => {
+      const v = voiceInput.value.trim();
+      if (Array.from(voiceSelect.options).some(o => o.value === v)) {
+        voiceSelect.value = v;
+      }
+    };
+
+    [baseUrlEl, langSelect, chunkModeEl, lockModeEl, stylePrefixEl, repeatTagWithRefEl, seedInput].forEach(el => {
+      el.addEventListener('change', savePrefs);
+    });
+    gapSelect.addEventListener('change', async () => {
+      savePrefs();
+      if (!isBusy && chunkItems.length > 1) {
+        await updateMergedAudio(false);
+        setStatus(`已按 ${gapSelect.value} ms 段间停顿重新合并 ${chunkItems.length} 段音频。`, 'ok');
+      }
+    });
+    stylePrefixEl.addEventListener('input', updateTextStats);
+    chunkModeEl.addEventListener('change', updateTextStats);
+    textEl.addEventListener('input', updateTextStats);
+
+    textEl.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !isBusy) {
+        e.preventDefault();
+        genBtn.click();
+      }
+    });
+
+    clearRefBtn.onclick = () => {
+      refFileEl.value = '';
+      updateAnchorBar();
+      setStatus(
+        manualAnchorBlob
+          ? '已清除上传文件，当前将恢复使用手动锁定的参考音频。'
+          : '已清除上传的参考音频。'
+      );
+    };
+
+    function updateAnchorBar() {
+      if (!manualAnchorBlob) {
+        anchorBar.style.display = 'none';
+        dlAnchorLink.removeAttribute('href');
+        return;
+      }
+      anchorBar.style.display = 'flex';
+      const overridden = refFileEl.files && refFileEl.files[0];
+      anchorText.textContent = overridden
+        ? `已暂存锁定音频（${manualAnchorLabel}），但当前优先使用上传的本地文件`
+        : `已全局锁定参考音：${manualAnchorLabel}`;
+      dlAnchorLink.href = manualAnchorUrl;
+    }
+
+    refFileEl.onchange = () => updateAnchorBar();
+
+    playAnchorBtn.onclick = () => {
+      if (!manualAnchorUrl) return;
+      stopPreview();
+      player.pause();
+      previewAudio = new Audio(manualAnchorUrl);
+      previewAudio.play().catch(() => {});
+    };
+
+    clearAnchorBtn.onclick = () => {
+      if (manualAnchorUrl) {
+        URL.revokeObjectURL(manualAnchorUrl);
+        manualAnchorUrl = null;
+      }
+      manualAnchorBlob = null;
+      manualAnchorLabel = '';
+      updateAnchorBar();
+      setStatus('已解除手动锁定的参考音。');
+    };
+
+    function lockManualAnchor(item, idx) {
+      if (manualAnchorUrl) URL.revokeObjectURL(manualAnchorUrl);
+      manualAnchorBlob = item.blob;
+      manualAnchorUrl = URL.createObjectURL(item.blob);
+      const durStr = item.duration ? ` · ${item.duration.toFixed(1)}s` : '';
+      manualAnchorLabel = `第 #${idx + 1} 段${durStr}`;
+      updateAnchorBar();
+      setStatus(`已将第 #${idx + 1} 段设为全局参考音频。之后点击「生成语音」时，所有分段都将固定使用该声线（可清空正文开头的括号描述）。`, 'ok');
+    }
+
+    function stopPreview() {
+      if (previewAudio) {
+        previewAudio.pause();
+        previewAudio = null;
+      }
+    }
+
+    function clearResults() {
+      stopPreview();
+      player.pause();
+      player.onended = null;
+      player.removeAttribute('src');
+      player.style.display = 'none';
+      dl.style.display = 'none';
+      if (mergedUrl) {
+        URL.revokeObjectURL(mergedUrl);
+        mergedUrl = null;
+      }
+      for (const item of chunkItems) {
+        if (item.url) URL.revokeObjectURL(item.url);
+      }
+      chunkItems = [];
+      chunkListEl.innerHTML = '';
+      chunkBox.style.display = 'none';
+    }
+
+    function setBusy(busy) {
+      isBusy = busy;
+      genBtn.disabled = busy;
+      loadVoicesBtn.disabled = busy;
+      clearAnchorBtn.disabled = busy;
+      clearRefBtn.disabled = busy;
+      refFileEl.disabled = busy;
+      gapSelect.disabled = busy;
+      stopBtn.style.display = busy ? 'inline-block' : 'none';
+      const btns = chunkListEl.querySelectorAll('.js-retry, .js-lock');
+      btns.forEach(b => { b.disabled = busy; });
+    }
+
+    function extractVoices(obj, seen = new Set()) {
+      if (!obj || typeof obj !== 'object' || seen.has(obj)) return [];
+      seen.add(obj);
+      if (Array.isArray(obj.voices) && obj.voices.length > 0) {
+        return obj.voices.map(v => typeof v === 'string' ? v : (v?.name || v?.id || '')).filter(Boolean);
+      }
+      for (const key of Object.keys(obj)) {
+        const val = obj[key];
+        if (key.toLowerCase().includes('voice') && Array.isArray(val) && val.length > 0) {
+          return val.map(v => typeof v === 'string' ? v : (v?.name || v?.id || '')).filter(Boolean);
+        }
+        if (val && typeof val === 'object') {
+          const found = extractVoices(val, seen);
+          if (found.length > 0) return found;
+        }
+      }
+      return [];
+    }
+
+    async function readErrorMessage(res) {
+      let raw = '';
+      try {
+        raw = (await res.text()).trim();
+      } catch {
+        return `HTTP ${res.status}`;
+      }
+      if (!raw) return `HTTP ${res.status}`;
+      try {
+        const j = JSON.parse(raw);
+        const msg = j?.error?.message || (typeof j?.error === 'string' ? j.error : '') || j?.message;
+        if (msg) return `HTTP ${res.status}: ${msg}`;
+      } catch {
+        // 非 JSON 响应，截断原样展示
+      }
+      const brief = raw.length > 260 ? raw.slice(0, 260) + '…' : raw;
+      return `HTTP ${res.status}: ${brief}`;
+    }
+
+    loadVoicesBtn.onclick = async () => {
+      const base = getValidatedBaseUrl();
+      if (!base) return;
+      savePrefs();
+
+      loadVoicesBtn.disabled = true;
+      setStatus('正在从 /props 读取内置音色...');
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 8000);
+      try {
+        const res = await fetch(`${base}/props`, { signal: ac.signal });
+        if (!res.ok) throw new Error(await readErrorMessage(res));
+        const data = await res.json();
+        const voices = extractVoices(data);
+        if (voices.length === 0) {
+          voiceSelect.innerHTML = '<option value="" selected>-- 不指定（留空）--</option>';
+          setStatus('连接正常，但当前模型未声明内置音色（可用括号风格指令 + 首段自动锁定，或上传参考音频）。', 'ok');
+          return;
+        }
+        voices.sort((a, b) => (b.includes('_zh') ? 1 : 0) - (a.includes('_zh') ? 1 : 0));
+        voiceSelect.innerHTML = '<option value="">-- 不指定（留空）--</option>';
+        for (const v of voices) {
+          const opt = document.createElement('option');
+          opt.value = v;
+          opt.textContent = v.includes('_zh') ? `[中文] ${v}` : v;
+          voiceSelect.appendChild(opt);
+        }
+        const firstZh = voices.find(v => v.includes('_zh')) || voices[0];
+        voiceSelect.value = firstZh;
+        voiceInput.value = firstZh;
+        setStatus(`已加载 ${voices.length} 个内置音色，当前选中：${firstZh}`, 'ok');
+      } catch (err) {
+        const msg = err.name === 'AbortError'
+          ? '请求超时（8 秒），请检查服务地址和后台运行状态。'
+          : `读取失败：${err.message}（请确认后台服务已启动且端口号一致）`;
+        setStatus(msg, 'err');
+      } finally {
+        clearTimeout(timer);
+        if (!isBusy) loadVoicesBtn.disabled = false;
+      }
+    };
+
+    function parseWav(buf) {
+      if (buf.byteLength < 44) return null;
+      const view = new DataView(buf);
+      const riff = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+      const wave = String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11));
+      if (riff !== 'RIFF' || wave !== 'WAVE') return null;
+
+      let offset = 12;
+      let fmt = null;
+      let pcm = null;
+      while (offset + 8 <= buf.byteLength) {
+        const id = String.fromCharCode(
+          view.getUint8(offset),
+          view.getUint8(offset + 1),
+          view.getUint8(offset + 2),
+          view.getUint8(offset + 3)
+        );
+        const size = view.getUint32(offset + 4, true);
+        const start = offset + 8;
+        if (start > buf.byteLength) break;
+        if (id === 'fmt ' && Math.min(start + size, buf.byteLength) - start >= 16) {
+          fmt = {
+            audioFormat: view.getUint16(start, true),
+            numChannels: view.getUint16(start + 2, true),
+            sampleRate: view.getUint32(start + 4, true),
+            byteRate: view.getUint32(start + 8, true),
+            blockAlign: view.getUint16(start + 12, true),
+            bitsPerSample: view.getUint16(start + 14, true)
+          };
+        } else if (id === 'data') {
+          const pcmEnd = size === 0xFFFFFFFF ? buf.byteLength : Math.min(start + size, buf.byteLength);
+          if (pcmEnd >= start) {
+            pcm = new Uint8Array(buf, start, pcmEnd - start);
+          }
+        }
+        if (size === 0xFFFFFFFF) break;
+        offset = start + size + (size & 1);
+      }
+      if (!fmt || !pcm) return null;
+      return { fmt, pcm };
+    }
+
+    async function getWavDuration(blob) {
+      try {
+        const parsed = parseWav(await blob.arrayBuffer());
+        if (!parsed || !parsed.fmt.byteRate) return null;
+        return parsed.pcm.byteLength / parsed.fmt.byteRate;
+      } catch {
+        return null;
+      }
+    }
+
+    async function mergeWavBlobs(blobs, gapMs = 0) {
+      if (blobs.length === 0) return null;
+      if (blobs.length === 1) return blobs[0];
+
+      const pcmParts = [];
+      let fmtRef = null;
+      let totalPcmBytes = 0;
+
+      for (const blob of blobs) {
+        const parsed = parseWav(await blob.arrayBuffer());
+        if (!parsed) return null;
+        const { fmt, pcm } = parsed;
+        if ((fmt.audioFormat !== 1 && fmt.audioFormat !== 3) || fmt.blockAlign <= 0 || fmt.byteRate <= 0) return null;
+        if (!fmtRef) fmtRef = fmt;
+        else if (
+          fmt.audioFormat !== fmtRef.audioFormat ||
+          fmt.numChannels !== fmtRef.numChannels ||
+          fmt.sampleRate !== fmtRef.sampleRate ||
+          fmt.blockAlign !== fmtRef.blockAlign ||
+          fmt.bitsPerSample !== fmtRef.bitsPerSample
+        ) {
+          return null;
+        }
+        pcmParts.push(pcm);
+        totalPcmBytes += pcm.byteLength;
+      }
+
+      const gapFrames = gapMs > 0 ? Math.round((fmtRef.sampleRate * gapMs) / 1000) : 0;
+      const gapBytes = gapFrames * fmtRef.blockAlign;
+      if (gapBytes > 0) {
+        totalPcmBytes += gapBytes * (pcmParts.length - 1);
+      }
+
+      const out = new ArrayBuffer(44 + totalPcmBytes);
+      const dv = new DataView(out);
+      const writeStr = (pos, str) => {
+        for (let i = 0; i < str.length; i++) dv.setUint8(pos + i, str.charCodeAt(i));
+      };
+      writeStr(0, 'RIFF');
+      dv.setUint32(4, 36 + totalPcmBytes, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      dv.setUint32(16, 16, true);
+      dv.setUint16(20, fmtRef.audioFormat, true);
+      dv.setUint16(22, fmtRef.numChannels, true);
+      dv.setUint32(24, fmtRef.sampleRate, true);
+      dv.setUint32(28, fmtRef.byteRate, true);
+      dv.setUint16(32, fmtRef.blockAlign, true);
+      dv.setUint16(34, fmtRef.bitsPerSample, true);
+      writeStr(36, 'data');
+      dv.setUint32(40, totalPcmBytes, true);
+
+      const dst = new Uint8Array(out, 44);
+      const isUint8Pcm = fmtRef.audioFormat === 1 && fmtRef.bitsPerSample === 8;
+      let pos = 0;
+      for (let i = 0; i < pcmParts.length; i++) {
+        const part = pcmParts[i];
+        dst.set(part, pos);
+        pos += part.byteLength;
+        if (gapBytes > 0 && i < pcmParts.length - 1) {
+          if (isUint8Pcm) dst.fill(128, pos, pos + gapBytes);
+          pos += gapBytes;
+        }
+      }
+      return new Blob([out], { type: 'audio/wav' });
+    }
+
+    function getPersistentRef() {
+      if (refFileEl.files && refFileEl.files[0]) {
+        return { blob: refFileEl.files[0], name: refFileEl.files[0].name };
+      }
+      if (manualAnchorBlob) {
+        return { blob: manualAnchorBlob, name: 'locked_anchor.wav' };
+      }
+      return null;
+    }
+
+    async function synthesizeOne(base, requestText, displayText, refObj, isAutoAnchorSource, signal) {
+      const lang = langSelect.value;
+      const voice = voiceInput.value.trim();
+      const seedRaw = seedInput.value.trim();
+
+      const fd = new FormData();
+      fd.append('input', requestText);
+      if (lang) fd.append('lang', lang);
+      if (seedRaw !== '' && /^\d+$/.test(seedRaw)) fd.append('seed', seedRaw);
+
+      if (refObj && refObj.blob) {
+        fd.append('speaker_ref', refObj.blob, refObj.name || 'anchor_ref.wav');
+      } else if (voice) {
+        fd.append('voice', voice);
+      }
+
+      const t0 = performance.now();
+      const res = await fetch(`${base}/tts`, { method: 'POST', body: fd, signal });
+      if (!res.ok) throw new Error(await readErrorMessage(res));
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) throw new Error('服务返回了空音频');
+      const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
+      const duration = await getWavDuration(blob);
+      return {
+        displayText,
+        requestText,
+        usedRefBlob: refObj ? refObj.blob : null,
+        usedRefName: refObj ? (refObj.name || 'anchor_ref.wav') : '',
+        isAutoAnchorSource,
+        blob,
+        url: URL.createObjectURL(blob),
+        elapsed,
+        duration
+      };
+    }
+
+    async function updateMergedAudio(autoPlay) {
+      stopPreview();
+      player.onended = null;
+      if (mergedUrl) {
+        URL.revokeObjectURL(mergedUrl);
+        mergedUrl = null;
+      }
+      if (chunkItems.length === 0) {
+        player.style.display = 'none';
+        dl.style.display = 'none';
+        return;
+      }
+
+      const gapMs = parseInt(gapSelect.value, 10) || 0;
+      const merged = await mergeWavBlobs(chunkItems.map(c => c.blob), gapMs);
+      if (merged) {
+        mergedUrl = URL.createObjectURL(merged);
+        player.src = mergedUrl;
+        player.style.display = 'block';
+        dl.href = mergedUrl;
+        dl.download = makeDownloadName('tts_output');
+        dl.textContent = chunkItems.length > 1
+          ? `下载合并完整音频 (.wav，共 ${chunkItems.length} 段)`
+          : '下载音频 (.wav)';
+        dl.style.display = 'inline-block';
+        if (autoPlay) player.play().catch(() => {});
+      } else {
+        let idx = 0;
+        const playNext = () => {
+          if (idx >= chunkItems.length) return;
+          player.src = chunkItems[idx++].url;
+          player.style.display = 'block';
+          player.play().catch(() => {});
+        };
+        player.onended = playNext;
+        dl.style.display = 'none';
+        if (autoPlay) playNext();
+        else {
+          player.src = chunkItems[0].url;
+          player.style.display = 'block';
+        }
+      }
+    }
+
+    function renderChunks() {
+      chunkListEl.innerHTML = '';
+      if (chunkItems.length === 0) {
+        chunkBox.style.display = 'none';
+        return;
+      }
+      chunkBox.style.display = 'block';
+      chunkItems.forEach((item, idx) => {
+        const row = document.createElement('div');
+        row.className = 'chunk-item';
+
+        const idxEl = document.createElement('span');
+        idxEl.className = 'chunk-idx';
+        idxEl.textContent = `#${idx + 1}`;
+        row.appendChild(idxEl);
+
+        if (item.isAutoAnchorSource) {
+          const badge = document.createElement('span');
+          badge.className = 'chunk-badge';
+          badge.textContent = '首段锚点';
+          row.appendChild(badge);
+        } else if (item.usedRefBlob) {
+          const badge = document.createElement('span');
+          badge.className = 'chunk-badge';
+          badge.textContent = '已锁音';
+          row.appendChild(badge);
+        }
+
+        const textSpan = document.createElement('span');
+        textSpan.className = 'chunk-text';
+        textSpan.textContent = item.displayText;
+        textSpan.title = `实际发送：${item.requestText}`;
+        row.appendChild(textSpan);
+
+        const timeEl = document.createElement('span');
+        timeEl.className = 'chunk-time';
+        timeEl.textContent = item.duration
+          ? `${item.elapsed}s (${item.duration.toFixed(1)}s音频)`
+          : `${item.elapsed}s`;
+        row.appendChild(timeEl);
+
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = 'btn btn-secondary btn-sm';
+        playBtn.textContent = '试听';
+        playBtn.onclick = () => {
+          stopPreview();
+          player.pause();
+          previewAudio = new Audio(item.url);
+          previewAudio.play().catch(() => {});
+        };
+        row.appendChild(playBtn);
+
+        const lockBtn = document.createElement('button');
+        lockBtn.type = 'button';
+        lockBtn.className = 'btn btn-accent btn-sm js-lock';
+        lockBtn.textContent = '设为参考音';
+        lockBtn.disabled = isBusy;
+        lockBtn.onclick = () => lockManualAnchor(item, idx);
+        row.appendChild(lockBtn);
+
+        const retryBtn = document.createElement('button');
+        retryBtn.type = 'button';
+        retryBtn.className = 'btn btn-secondary btn-sm js-retry';
+        retryBtn.textContent = '重生成';
+        retryBtn.disabled = isBusy;
+        retryBtn.onclick = () => retryChunk(idx);
+        row.appendChild(retryBtn);
+
+        chunkListEl.appendChild(row);
+      });
+    }
+
+    async function retryChunk(idx) {
+      const old = chunkItems[idx];
+      if (isBusy || !old) return;
+      const base = getValidatedBaseUrl();
+      if (!base) return;
+      savePrefs();
+
+      controller = new AbortController();
+      setBusy(true);
+      setStatus(`正在重生成第 #${idx + 1} 段...`);
+      try {
+        const refObj = old.usedRefBlob ? { blob: old.usedRefBlob, name: old.usedRefName } : null;
+        const next = await synthesizeOne(base, old.requestText, old.displayText, refObj, old.isAutoAnchorSource, controller.signal);
+        URL.revokeObjectURL(old.url);
+        chunkItems[idx] = next;
+        renderChunks();
+        await updateMergedAudio(false);
+        stopPreview();
+        player.pause();
+        previewAudio = new Audio(next.url);
+        previewAudio.play().catch(() => {});
+        setStatus(
+          old.isAutoAnchorSource
+            ? '第 #1 段已重新生成。若想让其余段落跟随新声音，请点第 #1 段的「设为参考音」后再点「生成语音」。'
+            : `第 #${idx + 1} 段已按原参考条件重生成（${next.elapsed} 秒），完整合并音频已更新。`,
+          'ok'
+        );
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setStatus(`第 #${idx + 1} 段重生成失败：${err.message}`, 'err');
+        }
+      } finally {
+        setBusy(false);
+        controller = null;
+      }
+    }
+
+    stopBtn.onclick = () => {
+      stopPreview();
+      player.pause();
+      if (controller) {
+        controller.abort();
+        setStatus(
+          chunkItems.length > 0
+            ? `已中止（保留已完成的前 ${chunkItems.length} 段）。`
+            : '已中止本次生成请求。',
+          'warn'
+        );
+      }
+    };
+
+    genBtn.onclick = async () => {
+      const base = getValidatedBaseUrl();
+      if (!base) return;
+      const rawText = textEl.value.trim();
+      if (!rawText) {
+        setStatus('请输入要合成的文本。', 'warn');
+        textEl.focus();
+        return;
+      }
+      savePrefs();
+
+      const modeVal = parseInt(chunkModeEl.value, 10);
+      const { effectiveTag, chunks, hasDoubleTagWarning } = prepareInput(rawText, modeVal);
+      if (chunks.length === 0) {
+        setStatus('未检测到有效正文内容，请检查输入文本。', 'warn');
+        textEl.focus();
+        return;
+      }
+
+      const persistentRef = getPersistentRef();
+      const hasVoice = voiceInput.value.trim().length > 0;
+      const lockMode = lockModeEl.value;
+      const shouldAutoLockFirst = !persistentRef && chunks.length > 1 && (lockMode === 'force' || (lockMode === 'auto' && !hasVoice));
+
+      clearResults();
+      controller = new AbortController();
+      setBusy(true);
+      const t0 = performance.now();
+      let autoAnchorBlob = null;
+      const tips = [];
+      if (hasDoubleTagWarning) {
+        tips.push('检测到「风格括号指令」和正文开头同时存在英文括号 (...)，若非刻意叠加建议删去其一。');
+      }
+
+      try {
+        for (let i = 0; i < chunks.length; i++) {
+          let refObj = null;
+          let isAutoSource = false;
+          if (persistentRef) {
+            refObj = persistentRef;
+          } else if (shouldAutoLockFirst) {
+            if (i === 0) {
+              isAutoSource = true;
+            } else if (autoAnchorBlob) {
+              refObj = { blob: autoAnchorBlob, name: 'first_chunk_anchor.wav' };
+            }
+          }
+
+          let reqText = chunks[i];
+          if (effectiveTag && (!refObj || repeatTagWithRefEl.checked)) {
+            reqText = `${effectiveTag}${chunks[i]}`;
+          }
+
+          setStatus(
+            refObj
+              ? `正在按固定参考音合成第 ${i + 1} / ${chunks.length} 段...`
+              : (isAutoSource
+                ? `正在生成第 1 / ${chunks.length} 段（将作为后续各段的固定参考锚点）...`
+                : `正在合成第 ${i + 1} / ${chunks.length} 段...`)
+          );
+
+          const item = await synthesizeOne(base, reqText, chunks[i], refObj, isAutoSource, controller.signal);
+          if (isAutoSource) {
+            autoAnchorBlob = item.blob;
+            if (item.duration !== null && item.duration < 3.0) {
+              tips.push(`提示：第 1 段仅 ${item.duration.toFixed(1)} 秒，可能偏短导致锁音偏弱，建议加长首句至 5~12 秒。`);
+            }
+          }
+          chunkItems.push(item);
+          renderChunks();
+        }
+        await updateMergedAudio(true);
+        const lockNote = persistentRef
+          ? `（全部使用固定参考音：${persistentRef.name}）`
+          : (shouldAutoLockFirst ? '（后续段落均已固定锁定至第 1 段音频）' : '');
+        const tipText = tips.length ? ' ' + tips.join(' ') : '';
+        setStatus(
+          `全部 ${chunks.length} 段合成完成${lockNote}，总耗时 ${((performance.now() - t0) / 1000).toFixed(1)} 秒。${tipText}`,
+          tips.length ? 'warn' : 'ok'
+        );
+      } catch (err) {
+        if (chunkItems.length > 0) await updateMergedAudio(false);
+        if (err.name !== 'AbortError') {
+          setStatus(`出错（已完成 ${chunkItems.length} / ${chunks.length} 段）：${err.message}`, 'err');
+        }
+      } finally {
+        setBusy(false);
+        controller = null;
+      }
+    };
+
+    // 初始化
+    loadPrefs();
+    updateTextStats();
+  </script>
+</body>
+</html>
