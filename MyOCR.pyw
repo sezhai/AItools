@@ -8,7 +8,9 @@
 import base64
 import ctypes
 from ctypes import wintypes
+from html.parser import HTMLParser
 import json
+import os
 from pathlib import Path
 import queue
 import re
@@ -26,7 +28,11 @@ import uuid
 import zlib
 
 # ── 常量定义 ───────────────────────────────────────────────────
-SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_DIR = (
+    Path(sys.executable).resolve().parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent
+)
 CONFIG_PATH = SCRIPT_DIR / "myocr_config.json"
 LEGACY_CONFIG_PATH = SCRIPT_DIR / "myocr_api_config.json"
 
@@ -34,6 +40,7 @@ APP_NAME = "MyOCR"
 APP_ICON_DLL = "shell32.dll"
 APP_ICON_INDEX = 245  # Win32 0-based 索引 245（对应 AutoHotkey 1-based 编号 246 的 [□] 图标）
 INSTANCE_MUTEX_NAME = "Local\\MyOCR_SingleInstance_Mutex"
+TRAY_WINDOW_CLASS = "MyOCR_TrayWindow"
 
 HOTKEY_ID = 2
 HOTKEY_VK = ord("O")  # 0x4F；如需修改可换其他虚拟键码（如 VK_F4=0x73、VK_F5=0x74）
@@ -60,6 +67,7 @@ WM_TRAYICON = WM_APP + 1
 WM_SHOW_BALLOON = WM_APP + 2
 WM_TRAY_QUIT = WM_APP + 3
 WM_UPDATE_TIP = WM_APP + 4
+WM_TRIGGER_SNIP = WM_APP + 5  # 0x8005：供 AHK 等外部启动器直接触发截屏，免 Send 热键竞态
 
 ICON_SMALL = 0
 ICON_BIG = 1
@@ -77,7 +85,9 @@ NIF_TIP = 0x00000004
 NIF_INFO = 0x00000010
 NIIF_INFO = 0x00000001
 NIIF_WARNING = 0x00000002
-NIIF_ERROR = 0x00000003
+
+CF_UNICODETEXT = 13
+GMEM_MOVEABLE = 0x0002
 
 MF_STRING = 0x0000
 MF_CHECKED = 0x0008
@@ -171,6 +181,10 @@ _bind(_KERNEL32, "GetModuleHandleW", [wintypes.LPCWSTR], wintypes.HMODULE)
 _bind(_KERNEL32, "CreateMutexW", [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR], wintypes.HANDLE)
 _bind(_KERNEL32, "CloseHandle", [wintypes.HANDLE], wintypes.BOOL)
 _bind(_KERNEL32, "LCMapStringW", [wintypes.LCID, wintypes.DWORD, wintypes.LPCWSTR, ctypes.c_int, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int)
+_bind(_KERNEL32, "GlobalAlloc", [wintypes.UINT, ctypes.c_size_t], wintypes.HGLOBAL)
+_bind(_KERNEL32, "GlobalLock", [wintypes.HGLOBAL], wintypes.LPVOID)
+_bind(_KERNEL32, "GlobalUnlock", [wintypes.HGLOBAL], wintypes.BOOL)
+_bind(_KERNEL32, "GlobalFree", [wintypes.HGLOBAL], wintypes.HGLOBAL)
 
 _bind(_USER32, "MessageBoxW", [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT], ctypes.c_int)
 _bind(_USER32, "SetProcessDpiAwarenessContext", [ctypes.c_void_p], wintypes.BOOL)
@@ -199,6 +213,10 @@ _bind(_USER32, "DestroyMenu", [wintypes.HMENU], wintypes.BOOL)
 _bind(_USER32, "RegisterHotKey", [wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT], wintypes.BOOL)
 _bind(_USER32, "UnregisterHotKey", [wintypes.HWND, ctypes.c_int], wintypes.BOOL)
 _bind(_USER32, "DestroyIcon", [wintypes.HICON], wintypes.BOOL)
+_bind(_USER32, "OpenClipboard", [wintypes.HWND], wintypes.BOOL)
+_bind(_USER32, "EmptyClipboard", [], wintypes.BOOL)
+_bind(_USER32, "SetClipboardData", [wintypes.UINT, wintypes.HANDLE], wintypes.HANDLE)
+_bind(_USER32, "CloseClipboard", [], wintypes.BOOL)
 
 _bind(_GDI32, "CreateCompatibleDC", [wintypes.HDC], wintypes.HDC)
 _bind(_GDI32, "CreateCompatibleBitmap", [wintypes.HDC, ctypes.c_int, ctypes.c_int], wintypes.HBITMAP)
@@ -306,6 +324,43 @@ def _enable_dpi_awareness() -> None:
 
 def _msgbox(text: str, title: str = APP_NAME, flags: int = 0x40) -> None:
     _USER32.MessageBoxW(None, text, title, flags)
+
+
+def _set_clipboard_win32(text: str) -> None:
+    """使用 Win32 原生剪贴板写入 Unicode 文本（退出程序后内容仍保留，且规避 Tk 剪贴板缺陷）。"""
+    opened = False
+    for _ in range(5):
+        if _USER32.OpenClipboard(None):
+            opened = True
+            break
+        time.sleep(0.01)
+    if not opened:
+        raise OSError(ctypes.get_last_error(), "无法打开剪贴板（可能正被其他程序占用）")
+
+    hmem = None
+    try:
+        if not _USER32.EmptyClipboard():
+            raise OSError(ctypes.get_last_error(), "清空剪贴板失败")
+        if not text:
+            return
+        data = (text + "\x00").encode("utf-16-le")
+        hmem = _KERNEL32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+        if not hmem:
+            raise MemoryError("GlobalAlloc 分配剪贴板内存失败")
+        ptr = _KERNEL32.GlobalLock(hmem)
+        if not ptr:
+            raise OSError(ctypes.get_last_error(), "GlobalLock 失败")
+        try:
+            ctypes.memmove(ptr, data, len(data))
+        finally:
+            _KERNEL32.GlobalUnlock(hmem)
+        if not _USER32.SetClipboardData(CF_UNICODETEXT, hmem):
+            raise OSError(ctypes.get_last_error(), "SetClipboardData 失败")
+        hmem = None  # 所有权已移交系统，禁止 GlobalFree
+    finally:
+        if hmem:
+            _KERNEL32.GlobalFree(hmem)
+        _USER32.CloseClipboard()
 
 
 def _extract_icons() -> tuple[int, int]:
@@ -436,9 +491,20 @@ def load_config(path: Path = CONFIG_PATH) -> dict:
 
 
 def save_config(cfg: dict, path: Path = CONFIG_PATH) -> None:
-    with path.open("w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+    """原子写入配置：先写同目录临时文件再 os.replace，避免写入中断损坏原文件。"""
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    try:
+        with tmp_path.open("w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+            f.flush()
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        raise
 
 
 def _to_int(val, default: int) -> int:
@@ -451,6 +517,108 @@ def _to_int(val, default: int) -> int:
 
 
 # ── 文本处理工具 ───────────────────────────────────────────────
+class _HtmlTableTextParser(HTMLParser):
+    """将 HTML <table> 提取为按行排列的纯文本（自动反转义字符实体）。"""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.rows: list[list[str]] = []
+        self._cur_row: list[str] | None = None
+        self._cur_cell: list[str] | None = None
+
+    def _flush_cell(self) -> None:
+        if self._cur_cell is not None:
+            cell = re.sub(r"\s+", " ", "".join(self._cur_cell)).strip()
+            if self._cur_row is None:
+                self._cur_row = []
+            if cell:
+                self._cur_row.append(cell)
+            self._cur_cell = None
+
+    def _flush_row(self) -> None:
+        self._flush_cell()
+        if self._cur_row:
+            self.rows.append(self._cur_row)
+        self._cur_row = None
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        t = tag.lower()
+        if t == "tr":
+            self._flush_row()
+            self._cur_row = []
+        elif t in ("td", "th"):
+            self._flush_cell()
+            self._cur_cell = []
+        elif t == "br" and self._cur_cell is not None:
+            self._cur_cell.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in ("td", "th"):
+            self._flush_cell()
+        elif t == "tr":
+            self._flush_row()
+
+    def handle_data(self, data: str) -> None:
+        if self._cur_cell is not None:
+            self._cur_cell.append(data)
+
+    def get_text(self) -> str:
+        self._flush_row()
+        return "\n".join(" ".join(row) for row in self.rows)
+
+
+def _strip_parser_markup(text: str) -> str:
+    """将百度文档解析输出中的 HTML 注释/图片占位/居中容器与 <table> 转为纯文本，保留普通内容。"""
+    cleaned = text
+    lower = cleaned.lower()
+    if "<!--" in cleaned:
+        cleaned = re.sub(r"<!--.*?-->", "", cleaned, flags=re.DOTALL)
+    if "<img" in lower or "![" in cleaned:
+        # 剥离仅包裹 <img> 的容器标签、独立 <img> 标签与 Markdown 图片占位符
+        cleaned = re.sub(
+            r"<(div|center|p|span)\b[^>]*>\s*(?:<img\b[^>]*>\s*)+</\1>",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+        cleaned = re.sub(r"<img\b[^>]*>", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", cleaned)
+    if "<table" in cleaned.lower():
+        def _replace(match: re.Match) -> str:
+            parser = _HtmlTableTextParser()
+            parser.feed(match.group(0))
+            parser.close()
+            return parser.get_text()
+
+        cleaned = re.sub(
+            r"<table\b[^>]*>.*?</table>",
+            _replace,
+            cleaned,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+    # 剥离带 style 属性的居中/排版包装标签（如 <div style="text-align: center;">标题</div>）
+    if "style=" in cleaned.lower():
+        cleaned = re.sub(
+            r"<(div|center|p)\b[^>]*\bstyle\s*=[^>]*>(.*?)</\1>",
+            r"\2",
+            cleaned,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+    if cleaned != text:
+        cleaned = cleaned.replace("\r\n", "\n").replace("\r", "\n")
+        cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+        cleaned = cleaned.strip()
+    return cleaned
+
+
+def _format_parser_output(text: str, mode: str, provider: str) -> str:
+    """百度飞桨/千帆的常规 OCR 模式自动剥离误判的 HTML 表格与图片占位标签；其他模式保留原始结构。"""
+    if provider in ("baidu_parser", "aistudio_parser") and mode == "ocr":
+        return _strip_parser_markup(text)
+    return text
+
+
 def strip_whitespace_and_newlines(text: str) -> str:
     """清除换行与多余空格：缝合英文断词连字符，保留英文/数字单词间单空格，移除中文及中英间空白。"""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -510,6 +678,33 @@ def is_primarily_chinese(text: str) -> bool:
     return total > 0 and cjk >= 2 and (cjk / total) >= 0.70
 
 
+def _http_open_text(opener, req: urllib.request.Request, timeout: float, extract_err=None) -> str:
+    """统一执行 HTTP 请求并读取文本，将 HTTPError 转为简洁中文异常信息。"""
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        raw_err = ""
+        try:
+            raw_err = e.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        detail = extract_err(raw_err) if extract_err else raw_err[:200].strip()
+        raise RuntimeError(f"HTTP {e.code}: {detail}" if detail else f"HTTP {e.code}: {e.reason}") from None
+
+
+def _extract_openai_error(raw_err: str) -> str:
+    try:
+        err_obj = json.loads(raw_err).get("error")
+        if isinstance(err_obj, dict):
+            return str(err_obj.get("message") or "")
+        if err_obj:
+            return str(err_obj)
+    except Exception:
+        pass
+    return raw_err[:200].strip()
+
+
 def _post_openai_chat(
     base_url: str,
     api_key: str,
@@ -528,25 +723,7 @@ def _post_openai_chat(
         method="POST",
     )
     opener = _make_opener(use_proxy)
-    try:
-        with opener.open(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as e:
-        raw_err = ""
-        try:
-            raw_err = e.read().decode("utf-8", errors="replace")
-        except Exception:
-            pass
-        detail = ""
-        try:
-            err_obj = json.loads(raw_err).get("error")
-            if isinstance(err_obj, dict):
-                detail = str(err_obj.get("message") or "")
-            elif err_obj:
-                detail = str(err_obj)
-        except Exception:
-            detail = raw_err[:200].strip()
-        raise RuntimeError(f"HTTP {e.code}: {detail}" if detail else f"HTTP {e.code}: {e.reason}") from None
+    raw = _http_open_text(opener, req, timeout, _extract_openai_error)
 
     try:
         data = json.loads(raw)
@@ -718,16 +895,7 @@ def _baidu_post_form(opener, url: str, api_key: str, fields: dict[str, str], tim
         },
         method="POST",
     )
-    try:
-        with opener.open(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as e:
-        raw_err = ""
-        try:
-            raw_err = e.read().decode("utf-8", errors="replace")
-        except Exception:
-            pass
-        raise RuntimeError(f"HTTP {e.code}: {raw_err[:200].strip() or e.reason}") from None
+    raw = _http_open_text(opener, req, timeout)
 
     try:
         payload = json.loads(raw)
@@ -850,16 +1018,7 @@ def _build_multipart_form(
 
 
 def _aistudio_read_json(opener, req: urllib.request.Request, timeout: float) -> dict:
-    try:
-        with opener.open(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as e:
-        raw_err = ""
-        try:
-            raw_err = e.read().decode("utf-8", errors="replace")
-        except Exception:
-            pass
-        raise RuntimeError(f"HTTP {e.code}: {raw_err[:200].strip() or e.reason}") from None
+    raw = _http_open_text(opener, req, timeout)
 
     try:
         payload = json.loads(raw)
@@ -1168,6 +1327,9 @@ class Win32TrayThread:
         if msg == WM_HOTKEY and wparam == HOTKEY_ID:
             self.event_queue.put(("snip",))
             return 0
+        if msg == WM_TRIGGER_SNIP:
+            self.event_queue.put(("snip",))
+            return 0
         if msg == WM_SHOW_BALLOON:
             try:
                 while True:
@@ -1226,7 +1388,7 @@ class Win32TrayThread:
     def _run(self) -> None:
         self._cleaned = False
         hinst = _KERNEL32.GetModuleHandleW(None)
-        class_name = f"MyOCR_Tray_{id(self)}"
+        class_name = TRAY_WINDOW_CLASS
         self._wndproc_ref = WNDPROC(self._wndproc)
 
         wc = WNDCLASSEXW()
@@ -1303,6 +1465,7 @@ class SnipOverlay:
         self.origin: tuple[int, int] | None = None
         self.rect_id: int | None = None
         self._closed = False
+        self._destroyed = False
 
         self.canvas.bind("<ButtonPress-1>", self._on_press)
         self.canvas.bind("<B1-Motion>", self._on_drag)
@@ -1336,7 +1499,8 @@ class SnipOverlay:
         if rx - lx < 5 or by - ly < 5:
             self._destroy()
             return
-        # 先 withdraw 撤出 DWM 合成器后再抓原图，避免抓到半透明遮罩残影
+        # 先置位 _closed 再 withdraw/update，防止 60ms 窗口内按 Esc 触发二次回调与误抓屏
+        self._closed = True
         self.win.withdraw()
         self.root.update()
         time.sleep(0.06)
@@ -1348,7 +1512,10 @@ class SnipOverlay:
             self._destroy()
 
     def _destroy(self) -> None:
+        if self._destroyed:
+            return
         self._closed = True
+        self._destroyed = True
         try:
             self.win.destroy()
         except Exception:
@@ -1782,10 +1949,13 @@ class ResultWindow:
         if text:
             self.editor.insert("1.0", text)
 
-    def _set_clipboard(self, text: str) -> None:
-        self.root.clipboard_clear()
-        self.root.clipboard_append(text)
-        self.root.update_idletasks()
+    def _set_clipboard(self, text: str) -> bool:
+        try:
+            _set_clipboard_win32(text)
+            return True
+        except Exception as e:
+            self._set_status(f"复制剪贴板失败：{e}", is_error=True)
+            return False
 
     def is_visible(self) -> bool:
         try:
@@ -1858,10 +2028,17 @@ class ResultWindow:
                 self._reset_translate_state()
                 self._active_mode = mode
                 self._style_mode_buttons(mode)
-                self._set_text(cached_text)
-                if self.auto_copy_var.get() and cached_text:
-                    self._set_clipboard(cached_text)
-                self._set_status("已复用当前解析结果（避免重复提交）")
+                display_text = _format_parser_output(cached_text, mode, provider)
+                self._set_text(display_text)
+                self.editor.edit_reset()
+                msg = (
+                    "未识别到文字（仅含图片/图标）"
+                    if (cached_text.strip() and not display_text)
+                    else "已复用当前解析结果（避免重复提交）"
+                )
+                self._set_status(msg)
+                if self.auto_copy_var.get() and display_text:
+                    self._set_clipboard(display_text)
                 self.show()
                 return
 
@@ -1910,10 +2087,16 @@ class ResultWindow:
             return
         if parser_cache_entry is not None:
             self._parser_cache = parser_cache_entry
-        self._set_status(f"识别完成（{elapsed:.2f}s）")
-        self._set_text(text)
-        if self.auto_copy_var.get() and text:
-            self._set_clipboard(text)
+        provider = parser_cache_entry[0] if parser_cache_entry is not None else "openai"
+        display_text = _format_parser_output(text, self._active_mode or "ocr", provider)
+        if text.strip() and not display_text:
+            self._set_status(f"未识别到文字（仅含图片/图标，{elapsed:.2f}s）")
+        else:
+            self._set_status(f"识别完成（{elapsed:.2f}s）")
+        self._set_text(display_text)
+        self.editor.edit_reset()
+        if self.auto_copy_var.get() and display_text:
+            self._set_clipboard(display_text)
 
     def on_ocr_err(self, req_id: int, err: str) -> None:
         if req_id != self._request_id:
@@ -1927,9 +2110,9 @@ class ResultWindow:
         self._reset_translate_state()
         updated = strip_whitespace_and_newlines(text)
         self._set_text(updated)
+        self._set_status("已清除格式")
         if self.auto_copy_var.get() and updated:
             self._set_clipboard(updated)
-        self._set_status("已清除格式")
 
     def toggle_zh_script(self) -> None:
         text = self._get_text()
@@ -1940,12 +2123,12 @@ class ResultWindow:
         except Exception as e:
             self._set_status(f"处理失败：{e}", is_error=True)
             return
+        self._set_status(msg)
         if updated != text:
             self._reset_translate_state()
             self._set_text(updated)
             if self.auto_copy_var.get():
                 self._set_clipboard(updated)
-        self._set_status(msg)
 
     def translate_text(self) -> None:
         if self._translating:
@@ -1960,9 +2143,9 @@ class ResultWindow:
             self.editor.edit_separator()
             self._set_text(src_text)
             self.editor.edit_modified(False)
+            self._set_status("已恢复原文")
             if self.auto_copy_var.get() and src_text:
                 self._set_clipboard(src_text)
-            self._set_status("已恢复原文")
             return
 
         if is_primarily_chinese(text):
@@ -1992,9 +2175,9 @@ class ResultWindow:
                 self.editor.edit_modified(False)
                 if self._translate_btn is not None:
                     self._translate_btn.configure(text="恢复原文", state="normal")
+                self._set_status("已复用当前译文（避免重复提交）")
                 if self.auto_copy_var.get() and cached_trans:
                     self._set_clipboard(cached_trans)
-                self._set_status("已复用当前译文（避免重复提交）")
                 return
 
         timeout = _to_int(cfg.get("timeout"), 60)
@@ -2038,9 +2221,9 @@ class ResultWindow:
             self._trans_cache = (cfg_key, src_text, translated)
         if self._translate_btn is not None:
             self._translate_btn.configure(text="恢复原文", state="normal")
+        self._set_status(f"翻译完成（{elapsed:.2f}s）")
         if self.auto_copy_var.get():
             self._set_clipboard(translated)
-        self._set_status(f"翻译完成（{elapsed:.2f}s）")
 
     def on_trans_err(self, req_id: int, err: str) -> None:
         if req_id != self._trans_req_id:
@@ -2053,8 +2236,8 @@ class ResultWindow:
         if not text:
             self._set_status("无内容可复制")
             return
-        self._set_clipboard(text)
-        self._set_status("已复制全文")
+        if self._set_clipboard(text):
+            self._set_status("已复制全文")
 
 
 # ── 主程序 ─────────────────────────────────────────────────────
