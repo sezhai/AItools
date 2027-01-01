@@ -1,0 +1,2043 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>语音合成台（本地 / 在线 · 音色锁定版）</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: "Microsoft YaHei", system-ui, sans-serif; max-width: 780px; margin: 28px auto; padding: 0 20px; background: #f5f7fb; color: #1f2937; }
+    .card { background: #fff; padding: 24px 28px; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+    h2 { margin: 0 0 6px 0; font-size: 20px; }
+    .sub { font-size: 13px; color: #6b7280; margin-bottom: 18px; }
+    label { display: block; margin-top: 14px; font-weight: 600; font-size: 14px; }
+    .label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 14px; }
+    .label-row label { margin-top: 0; }
+    .meta { font-size: 12px; color: #6b7280; font-weight: normal; white-space: nowrap; }
+    .row { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+    input[type="text"], input[type="password"], input[type="number"], select, textarea { width: 100%; padding: 9px 11px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; background: #fff; color: #1f2937; transition: border-color 0.15s, box-shadow 0.15s; }
+    input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:focus, select:focus, textarea:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15); }
+    input:disabled, select:disabled, textarea:disabled { background: #f3f4f6; color: #6b7280; }
+    .hidden { display: none !important; }
+    .seg-tabs { display: flex; gap: 6px; padding: 4px; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 12px; }
+    .seg-tab { flex: 1; padding: 8px 12px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #4b5563; font-size: 13.5px; font-weight: 500; cursor: pointer; transition: background-color 0.15s, color 0.15s, border-color 0.15s, box-shadow 0.15s; }
+    .seg-tab:hover:not(:disabled) { color: #1f2937; background: rgba(255,255,255,0.65); }
+    .seg-tab.active { background: #fff; color: #2563eb; border-color: #bfdbfe; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+    .seg-tab:disabled { opacity: 0.6; cursor: not-allowed; }
+    .voice-combo { position: relative; margin-top: 6px; }
+    .voice-combo input.has-toggle { padding-right: 32px; }
+    .combo-toggle { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 30px; padding: 0; border: none; border-radius: 0 5px 5px 0; background: transparent; color: #6b7280; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .combo-toggle:hover:not(:disabled) { background: #f3f4f6; color: #1f2937; }
+    .combo-toggle svg { transition: transform 0.15s; }
+    .voice-combo.open .combo-toggle svg { transform: rotate(180deg); }
+    .combo-menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); max-height: 220px; overflow-y: auto; padding: 4px; border-radius: 8px; background: #fff; border: 1px solid #d1d5db; box-shadow: 0 10px 28px rgba(0,0,0,0.12); z-index: 40; }
+    .combo-menu.open-up { top: auto; bottom: calc(100% + 4px); }
+    .combo-group { padding: 5px 8px 3px; font-size: 11px; font-weight: 600; color: #6b7280; user-select: none; }
+    .combo-option { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; border: none; border-radius: 5px; background: transparent; color: #374151; font-size: 13px; text-align: left; cursor: pointer; }
+    .combo-option:hover, .combo-option.is-hi { background: #f3f4f6; color: #111827; }
+    .combo-option.is-selected { background: #eff6ff; color: #2563eb; font-weight: 600; }
+    .combo-option-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .combo-option-right { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .combo-del { border: none; background: transparent; color: #9ca3af; font-size: 14px; line-height: 1; padding: 1px 4px; border-radius: 4px; cursor: pointer; }
+    .combo-del:hover { background: #fee2e2; color: #dc2626; }
+    .combo-tag { font-size: 11px; font-weight: 500; padding: 1px 6px; border-radius: 999px; background: #dbeafe; color: #1d4ed8; flex-shrink: 0; }
+    .combo-empty { padding: 8px; font-size: 12px; color: #6b7280; text-align: center; }
+    .chunk-badge.online { background: #ede9fe; color: #6d28d9; }
+    .online-upload-box { margin-top: 14px; padding: 12px 14px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; }
+    .online-upload-title { font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 4px; }
+    .online-upload-box label { margin-top: 10px; font-size: 13px; }
+    .online-upload-box textarea { height: 58px; margin-top: 6px; font-size: 13px; }
+    #onlineAnchorBar { display: none; margin-top: 10px; padding: 8px 12px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 6px; font-size: 13px; color: #065f46; align-items: center; gap: 8px; flex-wrap: wrap; }
+    #onlineAnchorBar span { flex: 1; min-width: 180px; }
+    textarea { height: 136px; resize: vertical; margin-top: 6px; line-height: 1.55; }
+    .btn { padding: 9px 14px; border: none; border-radius: 6px; font-size: 14px; cursor: pointer; white-space: nowrap; transition: background-color 0.15s, opacity 0.15s; }
+    .btn-primary { background: #2563eb; color: #fff; flex: 1; padding: 11px; font-size: 15px; font-weight: 600; }
+    .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+    .btn-primary:disabled { background: #93c5fd; cursor: not-allowed; }
+    .btn-secondary { background: #e5e7eb; color: #374151; }
+    .btn-secondary:hover:not(:disabled) { background: #d1d5db; }
+    .btn-secondary:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-accent { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .btn-accent:hover:not(:disabled) { background: #d1fae5; }
+    .btn-accent:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-danger { background: #ef4444; color: #fff; padding: 11px 18px; font-size: 15px; display: none; }
+    .btn-danger:hover:not(:disabled) { background: #dc2626; }
+    .btn-sm { padding: 4px 10px; font-size: 12px; }
+    .hint { font-size: 12px; color: #6b7280; margin-top: 6px; line-height: 1.5; }
+    .check-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; font-size: 13px; color: #374151; }
+    .check-row input { width: auto; margin: 2px 0 0 0; }
+    #anchorBar { display: none; margin-top: 10px; padding: 8px 12px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 6px; font-size: 13px; color: #065f46; align-items: center; gap: 8px; flex-wrap: wrap; }
+    #anchorBar span { flex: 1; min-width: 180px; }
+    #status { margin-top: 14px; font-size: 13px; color: #374151; padding: 9px 12px; background: #f3f4f6; border: 1px solid transparent; border-radius: 6px; line-height: 1.5; word-break: break-word; }
+    #status.ok { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
+    #status.warn { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+    #status.err { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
+    audio { width: 100%; margin-top: 14px; display: none; }
+    #download { display: none; margin-top: 10px; font-size: 14px; color: #2563eb; text-decoration: none; font-weight: 600; }
+    #download:hover { text-decoration: underline; }
+    #chunkBox { margin-top: 14px; display: none; border-top: 1px solid #e5e7eb; padding-top: 10px; }
+    .chunk-title { font-size: 13px; font-weight: 600; color: #4b5563; margin-bottom: 6px; }
+    .chunk-item { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; background: #f9fafb; margin-bottom: 6px; font-size: 13px; flex-wrap: wrap; }
+    .chunk-badge { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #dbeafe; color: #1d4ed8; white-space: nowrap; }
+    .chunk-idx { color: #6b7280; font-size: 12px; white-space: nowrap; }
+    .chunk-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1f2937; min-width: 100px; }
+    .chunk-time { color: #6b7280; font-size: 12px; white-space: nowrap; }
+    @media (max-width: 640px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>语音合成台（本地 / 在线 · 音色锁定版）</h2>
+    <div class="sub">本地 llama.cpp（VoxCPM2 / Qwen3-TTS 锁音克隆）· 在线 OpenAI 兼容 API（自动拉取内置/自定义音色）· 单句重抽 · 合并 WAV</div>
+
+    <div class="seg-tabs" role="tablist" aria-label="合成引擎">
+      <button type="button" class="seg-tab active" id="modeLocalBtn" data-mode="local" role="tab" aria-selected="true">本地模型（llama.cpp）</button>
+      <button type="button" class="seg-tab" id="modeOnlineBtn" data-mode="online" role="tab" aria-selected="false">在线模型（OpenAI 兼容 API）</button>
+    </div>
+
+    <div id="localPanel">
+      <label for="baseUrl">服务地址（填到端口号即可）</label>
+      <div class="row">
+        <input type="text" id="baseUrl" value="http://127.0.0.1:9932" placeholder="例如 http://127.0.0.1:9932">
+        <button type="button" class="btn btn-secondary" id="loadVoicesBtn">读取内置音色</button>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label for="langSelect">文本规范化语言 (lang)</label>
+          <select id="langSelect" style="margin-top: 6px;">
+            <option value="" selected>不传 / 自动（推荐）</option>
+            <option value="zh">中文规范化 (zh)</option>
+            <option value="cmn">中文普通话 (cmn)</option>
+            <option value="en">英文 (en)</option>
+            <option value="ja">日文 (ja)</option>
+          </select>
+        </div>
+        <div>
+          <label for="seedInput">随机种子 seed（可选，辅助一致）</label>
+          <input type="number" id="seedInput" min="0" step="1" placeholder="留空 = 随机" style="margin-top: 6px;">
+        </div>
+      </div>
+
+      <label for="lockMode">分段音色锁定策略（解决分段后变声的核心设置）</label>
+      <select id="lockMode" style="margin-top: 6px;">
+        <option value="auto" selected>自动（无内置音色且无参考音频时，用第 1 段音频固定锁死后续所有段）</option>
+        <option value="force">强制锁定首段（无论是否填内置音色，均用第 1 段音频克隆后续所有段）</option>
+        <option value="off">关闭（仅使用内置音色或已上传/手动锁定的参考音频）</option>
+      </select>
+
+      <label for="voiceSelect">内置音色（可选，无内置音色时请留空）</label>
+      <div class="row">
+        <select id="voiceSelect" style="width: 46%;">
+          <option value="" selected>-- 不指定（留空）--</option>
+        </select>
+        <input type="text" id="voiceInput" value="" placeholder="留空 = 走括号风格指令或参考音频" aria-label="自定义内置音色名称">
+      </div>
+
+      <label for="stylePrefix">音色/风格指令（可选，后台自动补全英文半角括号）</label>
+      <input type="text" id="stylePrefix" style="margin-top: 6px;" placeholder="例如：年轻女性温柔嗓音 — 无需手打括号，留空则识别正文开头的 (...)">
+      <div class="check-row">
+        <input type="checkbox" id="repeatTagWithRef">
+        <label for="repeatTagWithRef" style="margin:0; font-weight:normal;">使用参考音频时仍附加上述括号指令（用于尝试控制语速/情绪，默认关闭以防干扰已锁定声线）</label>
+      </div>
+
+      <label for="refFile">上传参考音频克隆（优先级最高，5~15 秒 WAV）</label>
+      <div class="row">
+        <input type="file" id="refFile" accept="audio/*" style="flex: 1; min-width: 0;">
+        <button type="button" class="btn btn-secondary btn-sm" id="clearRefBtn">清除</button>
+      </div>
+
+      <div id="anchorBar">
+        <span id="anchorText"></span>
+        <button type="button" class="btn btn-secondary btn-sm" id="playAnchorBtn">试听</button>
+        <a id="dlAnchorLink" class="btn btn-secondary btn-sm" style="text-decoration:none;" download="locked_voice_ref.wav">下载</a>
+        <button type="button" class="btn btn-secondary btn-sm" id="clearAnchorBtn">解除锁定</button>
+      </div>
+
+      <div class="hint">优先级：上传参考音频 &gt; 已手动锁定的分段音频 &gt; 本轮自动截取的第 1 段音频。使用首段锁音时建议第一句保持约 5~12 秒（20~50 字），锁定的音色更稳；切分模式不会把第 N-1 段接力喂给第 N 段，避免累积漂移。</div>
+    </div>
+
+    <div id="onlinePanel" class="hidden">
+      <label for="onlineUrl">TTS Endpoint</label>
+      <div class="row">
+        <input type="text" id="onlineUrl" value="https://sezhai.dpdns.org/v1/audio/speech" placeholder="https://sezhai.dpdns.org/v1/audio/speech">
+        <button type="button" class="btn btn-secondary" id="loadOnlineVoicesBtn">读取音色</button>
+      </div>
+
+      <label for="onlineKey">API Key（new-api 的 sk-... 令牌，免密本地服务可留空）</label>
+      <div class="row">
+        <input type="password" id="onlineKey" placeholder="sk-..." autocomplete="off">
+        <button type="button" class="btn btn-secondary btn-sm" id="toggleOnlineKeyBtn" style="padding: 9px 12px;">显示</button>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label for="onlineModel">模型（model）</label>
+          <input type="text" id="onlineModel" value="neutts-mini-1" placeholder="neutts-mini-1" style="margin-top: 6px;">
+        </div>
+        <div>
+          <label for="onlineVoice">音色（voice，可输入或下拉选择）</label>
+          <div class="voice-combo" id="onlineVoiceCombo">
+            <input type="text" id="onlineVoice" value="testref_8s" placeholder="testref_8s" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="onlineVoiceMenu">
+            <button type="button" class="combo-toggle hidden" id="onlineVoiceToggleBtn" tabindex="-1" title="展开音色列表" aria-label="展开音色列表">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="onlineVoiceMenu" class="combo-menu hidden" role="listbox" aria-label="在线音色列表"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="online-upload-box">
+        <div class="online-upload-title">上传并注册自定义参考音色（POST /v1/audio/voices，需 API Key）</div>
+        <label for="onlineRefFile">参考音频文件（≤ 10 MB，服务端自动转 24kHz 单声道并截断至 0.5~20s）</label>
+        <div class="row">
+          <input type="file" id="onlineRefFile" accept="audio/*" style="flex: 1; min-width: 0;">
+          <button type="button" class="btn btn-secondary btn-sm" id="clearOnlineRefBtn">清除</button>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label for="onlineRefName">音色 ID（name）</label>
+            <input type="text" id="onlineRefName" placeholder="letters / digits / _ / - (1~48)" style="margin-top: 6px;">
+          </div>
+          <div>
+            <label for="onlineRefLang">语言（可选）</label>
+            <select id="onlineRefLang" style="margin-top: 6px;">
+              <option value="" selected>自动检测中 / 英</option>
+              <option value="zh">中文 (zh)</option>
+              <option value="en">英文 (en)</option>
+            </select>
+          </div>
+        </div>
+        <label for="onlineRefText">参考音频原文（ref_text，必填）</label>
+        <textarea id="onlineRefText" placeholder="请填写该参考音频里说的话（NeuTTSMini 克隆强依赖准确原文）"></textarea>
+        <div class="row" style="margin-top: 10px;">
+          <button type="button" class="btn btn-accent" id="uploadOnlineVoiceBtn" style="flex: 1; font-weight: 600;">上传并设为当前音色</button>
+        </div>
+      </div>
+
+      <div id="onlineAnchorBar">
+        <span id="onlineAnchorText"></span>
+        <button type="button" class="btn btn-secondary btn-sm" id="playOnlineAnchorBtn">试听</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="deleteOnlineAnchorBtn">解除并删除云端</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="unlinkOnlineAnchorBtn">仅解除</button>
+      </div>
+
+      <div class="hint">合成调用 <code>POST /v1/audio/speech</code>（<code>{ model, voice, input }</code>）。读取音色自动探测 <code>/v1/audio/voices</code>；上传/删除音色会附带 <code>Authorization: Bearer sk-...</code>。在下方分段明细点「设为参考音」，会自动将该段 WAV 与文本注册为在线自定义音色并切换过去；在音色下拉框里可点击自定义音色右侧 <code>×</code> 删除。</div>
+    </div>
+
+    <div class="grid-2">
+      <div>
+        <label for="chunkMode">长文本切分策略</label>
+        <select id="chunkMode" style="margin-top: 6px;">
+          <option value="60" selected>按句合并（约 60 字/段）</option>
+          <option value="150">按句合并（约 150 字/段）</option>
+          <option value="-1">不切分（整段发送）</option>
+        </select>
+      </div>
+      <div>
+        <label for="gapSelect">段间停顿（合并时）</label>
+        <select id="gapSelect" style="margin-top: 6px;">
+          <option value="0" selected>0 ms（无缝拼接）</option>
+          <option value="150">150 ms（轻微气口）</option>
+          <option value="300">300 ms（自然停顿）</option>
+          <option value="500">500 ms（明显停顿）</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="label-row">
+      <label for="text">合成文本（按 Ctrl+Enter 快速生成）</label>
+      <span id="textStats" class="meta"></span>
+    </div>
+    <textarea id="text" placeholder="可直接粘贴长段中文；如未填写上方括号指令，正文开头写的英文半角 (...) 也会被自动提取并仅用于生成第 1 段音色。">(年轻女性温柔嗓音)你好，欢迎来到本地语音合成测试，现在正在用第一段建立固定音色。开启首段锁定后，后面的第二段和第三段都会固定参考第一段音频。这样整篇文章听起来就能尽量保持同一个人说话。</textarea>
+
+    <div class="row" style="margin-top: 18px;">
+      <button type="button" class="btn btn-primary" id="genBtn">生成语音</button>
+      <button type="button" class="btn btn-danger" id="stopBtn">中止</button>
+    </div>
+
+    <div id="status">就绪</div>
+    <audio id="player" controls></audio>
+    <a id="download" download="tts_output.wav">下载完整音频 (.wav)</a>
+
+    <div id="chunkBox">
+      <div class="chunk-title" id="chunkTitle">分段明细（满意某段后点「设为参考音」，之后再次点「生成语音」即可全局锁定该声线）</div>
+      <div id="chunkList"></div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'llama_tts_prefs_v1';
+    const ONLINE_VOICES_KEY = 'llama_tts_online_voices_v1';
+    const MAX_ONLINE_VOICES = 200;
+
+    const modeLocalBtn = document.getElementById('modeLocalBtn');
+    const modeOnlineBtn = document.getElementById('modeOnlineBtn');
+    const localPanel = document.getElementById('localPanel');
+    const onlinePanel = document.getElementById('onlinePanel');
+    const onlineUrlEl = document.getElementById('onlineUrl');
+    const loadOnlineVoicesBtn = document.getElementById('loadOnlineVoicesBtn');
+    const onlineKeyEl = document.getElementById('onlineKey');
+    const toggleOnlineKeyBtn = document.getElementById('toggleOnlineKeyBtn');
+    const onlineModelEl = document.getElementById('onlineModel');
+    const onlineVoiceCombo = document.getElementById('onlineVoiceCombo');
+    const onlineVoiceEl = document.getElementById('onlineVoice');
+    const onlineVoiceToggleBtn = document.getElementById('onlineVoiceToggleBtn');
+    const onlineVoiceMenu = document.getElementById('onlineVoiceMenu');
+    const onlineRefFileEl = document.getElementById('onlineRefFile');
+    const clearOnlineRefBtn = document.getElementById('clearOnlineRefBtn');
+    const onlineRefNameEl = document.getElementById('onlineRefName');
+    const onlineRefLangEl = document.getElementById('onlineRefLang');
+    const onlineRefTextEl = document.getElementById('onlineRefText');
+    const uploadOnlineVoiceBtn = document.getElementById('uploadOnlineVoiceBtn');
+    const onlineAnchorBar = document.getElementById('onlineAnchorBar');
+    const onlineAnchorText = document.getElementById('onlineAnchorText');
+    const playOnlineAnchorBtn = document.getElementById('playOnlineAnchorBtn');
+    const deleteOnlineAnchorBtn = document.getElementById('deleteOnlineAnchorBtn');
+    const unlinkOnlineAnchorBtn = document.getElementById('unlinkOnlineAnchorBtn');
+    const chunkTitleEl = document.getElementById('chunkTitle');
+
+    const baseUrlEl = document.getElementById('baseUrl');
+    const loadVoicesBtn = document.getElementById('loadVoicesBtn');
+    const langSelect = document.getElementById('langSelect');
+    const chunkModeEl = document.getElementById('chunkMode');
+    const gapSelect = document.getElementById('gapSelect');
+    const lockModeEl = document.getElementById('lockMode');
+    const voiceSelect = document.getElementById('voiceSelect');
+    const voiceInput = document.getElementById('voiceInput');
+    const stylePrefixEl = document.getElementById('stylePrefix');
+    const repeatTagWithRefEl = document.getElementById('repeatTagWithRef');
+    const refFileEl = document.getElementById('refFile');
+    const clearRefBtn = document.getElementById('clearRefBtn');
+    const seedInput = document.getElementById('seedInput');
+    const anchorBar = document.getElementById('anchorBar');
+    const anchorText = document.getElementById('anchorText');
+    const playAnchorBtn = document.getElementById('playAnchorBtn');
+    const dlAnchorLink = document.getElementById('dlAnchorLink');
+    const clearAnchorBtn = document.getElementById('clearAnchorBtn');
+    const textEl = document.getElementById('text');
+    const textStatsEl = document.getElementById('textStats');
+    const genBtn = document.getElementById('genBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const statusEl = document.getElementById('status');
+    const player = document.getElementById('player');
+    const dl = document.getElementById('download');
+    const chunkBox = document.getElementById('chunkBox');
+    const chunkListEl = document.getElementById('chunkList');
+
+    // chunkItems: [{ displayText, requestText, usedRefBlob, usedRefName, isAutoAnchorSource, isOnline, onlineVoice, blob, url, elapsed, duration }]
+    let chunkItems = [];
+    let mergedUrl = null;
+    let controller = null;
+    let previewAudio = null;
+    let isBusy = false;
+    let currentMode = 'local'; // 'local' | 'online'
+    let onlineVoices = []; // [{ id, label, group, isDefault }]
+    let lastOnlineVoicesEndpoint = '';
+    let onlineAnchorVoice = '';
+    let onlineAnchorUrl = null;
+    let onlineAnchorLabel = '';
+    let voiceMenuOpen = false;
+    let voiceMenuHiIdx = -1;
+
+    // 手动锁定的分段参考音频（跨多次生成持久保留）
+    let manualAnchorBlob = null;
+    let manualAnchorUrl = null;
+    let manualAnchorLabel = '';
+
+    function setStatus(msg, kind = '') {
+      statusEl.textContent = msg;
+      statusEl.className = kind;
+    }
+
+    function isOnlineMode() {
+      return currentMode === 'online';
+    }
+
+    function isLocalHttpUrl(url) {
+      return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test((url || '').trim());
+    }
+
+    function applyModeUi() {
+      const online = isOnlineMode();
+      modeLocalBtn.classList.toggle('active', !online);
+      modeLocalBtn.setAttribute('aria-selected', String(!online));
+      modeOnlineBtn.classList.toggle('active', online);
+      modeOnlineBtn.setAttribute('aria-selected', String(online));
+      localPanel.classList.toggle('hidden', online);
+      onlinePanel.classList.toggle('hidden', !online);
+      if (!online) closeOnlineVoiceMenu();
+      updateTextStats();
+    }
+
+    function savePrefs() {
+      try {
+        const prefs = {
+          mode: currentMode,
+          baseUrl: baseUrlEl.value.trim(),
+          lang: langSelect.value,
+          chunkMode: chunkModeEl.value,
+          gapMs: gapSelect.value,
+          lockMode: lockModeEl.value,
+          stylePrefix: stylePrefixEl.value,
+          repeatTagWithRef: repeatTagWithRefEl.checked,
+          seed: seedInput.value.trim(),
+          onlineUrl: onlineUrlEl.value.trim(),
+          onlineKey: onlineKeyEl.value.trim(),
+          onlineModel: onlineModelEl.value.trim(),
+          onlineVoice: onlineVoiceEl.value.trim()
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+      } catch {
+        // 忽略受限环境下的 localStorage 写入错误
+      }
+    }
+
+    function loadPrefs() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const p = JSON.parse(raw);
+        if (p.mode === 'online' || p.mode === 'local') currentMode = p.mode;
+        if (typeof p.baseUrl === 'string' && p.baseUrl) baseUrlEl.value = p.baseUrl;
+        if (typeof p.lang === 'string' && Array.from(langSelect.options).some(o => o.value === p.lang)) {
+          langSelect.value = p.lang;
+        }
+        if (typeof p.chunkMode === 'string' && Array.from(chunkModeEl.options).some(o => o.value === p.chunkMode)) {
+          chunkModeEl.value = p.chunkMode;
+        }
+        if (typeof p.gapMs === 'string' && Array.from(gapSelect.options).some(o => o.value === p.gapMs)) {
+          gapSelect.value = p.gapMs;
+        }
+        if (typeof p.lockMode === 'string' && Array.from(lockModeEl.options).some(o => o.value === p.lockMode)) {
+          lockModeEl.value = p.lockMode;
+        }
+        if (typeof p.stylePrefix === 'string') stylePrefixEl.value = p.stylePrefix;
+        if (typeof p.repeatTagWithRef === 'boolean') repeatTagWithRefEl.checked = p.repeatTagWithRef;
+        if (typeof p.seed === 'string') seedInput.value = p.seed;
+        if (typeof p.onlineUrl === 'string' && p.onlineUrl) onlineUrlEl.value = p.onlineUrl;
+        if (typeof p.onlineKey === 'string') onlineKeyEl.value = p.onlineKey;
+        if (typeof p.onlineModel === 'string' && p.onlineModel) onlineModelEl.value = p.onlineModel;
+        if (typeof p.onlineVoice === 'string') onlineVoiceEl.value = p.onlineVoice;
+      } catch {
+        // 忽略损坏或不可访问的缓存
+      }
+    }
+
+    function getValidatedBaseUrl() {
+      const raw = baseUrlEl.value.trim().replace(/\/+$/, '');
+      if (!raw) {
+        setStatus('请先填写服务地址（例如 http://127.0.0.1:9932）。', 'err');
+        baseUrlEl.focus();
+        return null;
+      }
+      if (!/^https?:\/\//i.test(raw)) {
+        setStatus('服务地址需以 http:// 或 https:// 开头（例如 http://127.0.0.1:9932）。', 'err');
+        baseUrlEl.focus();
+        return null;
+      }
+      return raw;
+    }
+
+    function makeDownloadName(prefix = 'tts_output') {
+      const d = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      return `${prefix}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.wav`;
+    }
+
+    function normalizeStyleTag(raw) {
+      let s = raw.trim();
+      if (!s) return '';
+      while (
+        (s.startsWith('(') || s.startsWith('（')) &&
+        (s.endsWith(')') || s.endsWith('）'))
+      ) {
+        let depth = 0;
+        let wrapsAll = true;
+        for (let i = 0; i < s.length; i++) {
+          const ch = s[i];
+          if (ch === '(' || ch === '（') depth++;
+          else if (ch === ')' || ch === '）') depth--;
+          if (depth === 0 && i < s.length - 1) {
+            wrapsAll = false;
+            break;
+          }
+        }
+        if (!wrapsAll) break;
+        s = s.slice(1, -1).trim();
+      }
+      if (!s) return '';
+      const openCount = (s.match(/[（(]/g) || []).length;
+      const closeCount = (s.match(/[）)]/g) || []).length;
+      if (openCount === closeCount + 1 && /^[（(]/.test(s)) {
+        s = s.slice(1).trim();
+      } else if (closeCount === openCount + 1 && /[）)]$/.test(s)) {
+        s = s.slice(0, -1).trim();
+      }
+      if (!s) return '';
+      return `(${s})`;
+    }
+
+    function extractLeadingAsciiTag(rawText) {
+      const m = rawText.match(/^\s*(\([^()]{1,300}\))\s*([\s\S]*)$/);
+      if (m) return { tag: m[1], body: m[2] };
+      return { tag: '', body: rawText };
+    }
+
+    function splitLongSentence(text, hardLimit) {
+      if (text.length <= hardLimit) return [text];
+      const subParts = text.match(/[^，,、：:]+(?:[，,、：:]+[”’"'」）\]）】]*)?/g) || [text];
+      const res = [];
+      let buf = '';
+      for (const part of subParts) {
+        const p = part.trim();
+        if (!p) continue;
+        if (!buf) buf = p;
+        else if (buf.length + p.length <= hardLimit) buf += p;
+        else { res.push(buf); buf = p; }
+      }
+      if (buf) res.push(buf);
+      return res;
+    }
+
+    function splitIntoChunks(bodyText, modeVal) {
+      const trimmed = bodyText.trim();
+      if (!trimmed || !/[\p{L}\p{N}]/u.test(trimmed)) return [];
+      if (modeVal === -1) return [trimmed];
+
+      const rawParts = trimmed.match(/[^。！？；!?\n]+(?:[。！？；!?]+[”’"'」）\]）】]*)?/g) || [];
+      const hardLimit = Math.max(modeVal, 80);
+      const sentences = [];
+      for (const part of rawParts) {
+        const s = part.trim();
+        if (!/[\p{L}\p{N}]/u.test(s)) continue;
+        for (const sub of splitLongSentence(s, hardLimit)) {
+          if (/[\p{L}\p{N}]/u.test(sub)) sentences.push(sub);
+        }
+      }
+
+      const merged = [];
+      let buf = '';
+      for (const s of sentences) {
+        if (!buf) buf = s;
+        else if (buf.length + s.length <= modeVal) buf += s;
+        else { merged.push(buf); buf = s; }
+      }
+      if (buf) merged.push(buf);
+      return merged;
+    }
+
+    function prepareInput(rawText, modeVal) {
+      if (isOnlineMode()) {
+        return {
+          effectiveTag: '',
+          bodyText: rawText,
+          chunks: splitIntoChunks(rawText, modeVal),
+          hasDoubleTagWarning: false
+        };
+      }
+      let effectiveTag = normalizeStyleTag(stylePrefixEl.value);
+      let bodyText = rawText;
+      let hasDoubleTagWarning = false;
+
+      const leading = extractLeadingAsciiTag(rawText);
+      if (!effectiveTag && leading.tag) {
+        effectiveTag = leading.tag;
+        bodyText = leading.body;
+      } else if (effectiveTag && leading.tag) {
+        hasDoubleTagWarning = true;
+      }
+
+      const chunks = splitIntoChunks(bodyText, modeVal);
+      return { effectiveTag, bodyText, chunks, hasDoubleTagWarning };
+    }
+
+    function updateTextStats() {
+      const rawText = textEl.value.trim();
+      if (!rawText) {
+        textStatsEl.textContent = '0 字';
+        return;
+      }
+      const modeVal = parseInt(chunkModeEl.value, 10);
+      const { bodyText, chunks } = prepareInput(rawText, modeVal);
+      const bodyLen = bodyText.trim().length;
+      if (chunks.length === 0) {
+        textStatsEl.textContent = `共 ${bodyLen} 字 · 无有效正文`;
+        return;
+      }
+      const firstLen = chunks[0].length;
+      const firstTip = !isOnlineMode() && chunks.length > 1 && firstLen < 20 ? `（首段偏短：${firstLen} 字）` : '';
+      textStatsEl.textContent = `正文 ${bodyLen} 字 · 预计 ${chunks.length} 段${firstTip}`;
+    }
+
+    // 播放主播放器时停止单段试听，避免声音重叠
+    player.addEventListener('play', () => stopPreview());
+
+    voiceSelect.onchange = () => {
+      voiceInput.value = voiceSelect.value;
+    };
+
+    voiceInput.oninput = () => {
+      const v = voiceInput.value.trim();
+      if (Array.from(voiceSelect.options).some(o => o.value === v)) {
+        voiceSelect.value = v;
+      }
+    };
+
+    [baseUrlEl, langSelect, chunkModeEl, lockModeEl, stylePrefixEl, repeatTagWithRefEl, seedInput, onlineUrlEl, onlineKeyEl, onlineModelEl, onlineVoiceEl].forEach(el => {
+      el.addEventListener('change', savePrefs);
+    });
+    [modeLocalBtn, modeOnlineBtn].forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (isBusy) return;
+        const next = btn.dataset.mode === 'online' ? 'online' : 'local';
+        if (currentMode === next) return;
+        currentMode = next;
+        savePrefs();
+        applyModeUi();
+        setStatus(next === 'online'
+          ? '已切换为在线模型模式（OpenAI 兼容 /v1/audio/speech）。'
+          : '已切换为本地模型模式（llama.cpp /tts）。');
+      });
+    });
+    toggleOnlineKeyBtn.onclick = () => {
+      const show = onlineKeyEl.type === 'password';
+      onlineKeyEl.type = show ? 'text' : 'password';
+      toggleOnlineKeyBtn.textContent = show ? '隐藏' : '显示';
+    };
+    gapSelect.addEventListener('change', async () => {
+      savePrefs();
+      if (!isBusy && chunkItems.length > 1) {
+        await updateMergedAudio(false);
+        setStatus(`已按 ${gapSelect.value} ms 段间停顿重新合并 ${chunkItems.length} 段音频。`, 'ok');
+      }
+    });
+    stylePrefixEl.addEventListener('input', updateTextStats);
+    chunkModeEl.addEventListener('change', updateTextStats);
+    textEl.addEventListener('input', updateTextStats);
+
+    textEl.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !isBusy) {
+        e.preventDefault();
+        genBtn.click();
+      }
+    });
+
+    clearRefBtn.onclick = () => {
+      refFileEl.value = '';
+      updateAnchorBar();
+      setStatus(
+        manualAnchorBlob
+          ? '已清除上传文件，当前将恢复使用手动锁定的参考音频。'
+          : '已清除上传的参考音频。'
+      );
+    };
+
+    function updateAnchorBar() {
+      if (!manualAnchorBlob) {
+        anchorBar.style.display = 'none';
+        dlAnchorLink.removeAttribute('href');
+        return;
+      }
+      anchorBar.style.display = 'flex';
+      const overridden = refFileEl.files && refFileEl.files[0];
+      anchorText.textContent = overridden
+        ? `已暂存锁定音频（${manualAnchorLabel}），但当前优先使用上传的本地文件`
+        : `已全局锁定参考音：${manualAnchorLabel}`;
+      dlAnchorLink.href = manualAnchorUrl;
+    }
+
+    refFileEl.onchange = () => updateAnchorBar();
+
+    playAnchorBtn.onclick = () => {
+      if (!manualAnchorUrl) return;
+      stopPreview();
+      player.pause();
+      previewAudio = new Audio(manualAnchorUrl);
+      previewAudio.play().catch(() => {});
+    };
+
+    clearAnchorBtn.onclick = () => {
+      if (manualAnchorUrl) {
+        URL.revokeObjectURL(manualAnchorUrl);
+        manualAnchorUrl = null;
+      }
+      manualAnchorBlob = null;
+      manualAnchorLabel = '';
+      updateAnchorBar();
+      setStatus('已解除手动锁定的参考音。');
+    };
+
+    function lockManualAnchor(item, idx) {
+      if (manualAnchorUrl) URL.revokeObjectURL(manualAnchorUrl);
+      manualAnchorBlob = item.blob;
+      manualAnchorUrl = URL.createObjectURL(item.blob);
+      const durStr = item.duration ? ` · ${item.duration.toFixed(1)}s` : '';
+      manualAnchorLabel = `第 #${idx + 1} 段${durStr}`;
+      updateAnchorBar();
+      setStatus(`已将第 #${idx + 1} 段设为全局参考音频。之后点击「生成语音」时，所有分段都将固定使用该声线（可清空正文开头的括号描述）。`, 'ok');
+    }
+
+    function stopPreview() {
+      if (previewAudio) {
+        previewAudio.pause();
+        previewAudio = null;
+      }
+    }
+
+    function clearResults() {
+      stopPreview();
+      player.pause();
+      player.onended = null;
+      player.removeAttribute('src');
+      player.style.display = 'none';
+      dl.style.display = 'none';
+      if (mergedUrl) {
+        URL.revokeObjectURL(mergedUrl);
+        mergedUrl = null;
+      }
+      for (const item of chunkItems) {
+        if (item.url) URL.revokeObjectURL(item.url);
+      }
+      chunkItems = [];
+      chunkListEl.innerHTML = '';
+      chunkBox.style.display = 'none';
+    }
+
+    function setBusy(busy) {
+      isBusy = busy;
+      genBtn.disabled = busy;
+      modeLocalBtn.disabled = busy;
+      modeOnlineBtn.disabled = busy;
+      loadVoicesBtn.disabled = busy;
+      loadOnlineVoicesBtn.disabled = busy;
+      onlineUrlEl.disabled = busy;
+      onlineKeyEl.disabled = busy;
+      onlineModelEl.disabled = busy;
+      onlineVoiceEl.disabled = busy;
+      onlineVoiceToggleBtn.disabled = busy;
+      onlineRefFileEl.disabled = busy;
+      clearOnlineRefBtn.disabled = busy;
+      onlineRefNameEl.disabled = busy;
+      onlineRefLangEl.disabled = busy;
+      onlineRefTextEl.disabled = busy;
+      uploadOnlineVoiceBtn.disabled = busy;
+      playOnlineAnchorBtn.disabled = busy;
+      deleteOnlineAnchorBtn.disabled = busy;
+      unlinkOnlineAnchorBtn.disabled = busy;
+      clearAnchorBtn.disabled = busy;
+      clearRefBtn.disabled = busy;
+      refFileEl.disabled = busy;
+      gapSelect.disabled = busy;
+      if (busy) closeOnlineVoiceMenu();
+      stopBtn.style.display = busy ? 'inline-block' : 'none';
+      const btns = chunkListEl.querySelectorAll('.js-retry, .js-lock');
+      btns.forEach(b => { b.disabled = busy; });
+    }
+
+    function extractVoices(obj, seen = new Set()) {
+      if (!obj || typeof obj !== 'object' || seen.has(obj)) return [];
+      seen.add(obj);
+      if (Array.isArray(obj.voices) && obj.voices.length > 0) {
+        return obj.voices.map(v => typeof v === 'string' ? v : (v?.name || v?.id || '')).filter(Boolean);
+      }
+      for (const key of Object.keys(obj)) {
+        const val = obj[key];
+        if (key.toLowerCase().includes('voice') && Array.isArray(val) && val.length > 0) {
+          return val.map(v => typeof v === 'string' ? v : (v?.name || v?.id || '')).filter(Boolean);
+        }
+        if (val && typeof val === 'object') {
+          const found = extractVoices(val, seen);
+          if (found.length > 0) return found;
+        }
+      }
+      return [];
+    }
+
+    async function readErrorMessage(res) {
+      let raw = '';
+      try {
+        raw = (await res.text()).trim();
+      } catch {
+        return `HTTP ${res.status}`;
+      }
+      if (!raw) return `HTTP ${res.status}`;
+      try {
+        const j = JSON.parse(raw);
+        let msg = j?.error?.message || (typeof j?.error === 'string' ? j.error : '') || j?.message;
+        if (!msg && j?.detail) {
+          msg = typeof j.detail === 'string'
+            ? j.detail
+            : Array.isArray(j.detail)
+              ? j.detail.map(d => d?.msg || JSON.stringify(d)).join('；')
+              : JSON.stringify(j.detail);
+        }
+        if (msg) return `HTTP ${res.status}: ${msg}`;
+      } catch {
+        // 非 JSON 响应，截断原样展示
+      }
+      const brief = raw.length > 260 ? raw.slice(0, 260) + '…' : raw;
+      return `HTTP ${res.status}: ${brief}`;
+    }
+
+    loadVoicesBtn.onclick = async () => {
+      const base = getValidatedBaseUrl();
+      if (!base) return;
+      savePrefs();
+
+      loadVoicesBtn.disabled = true;
+      setStatus('正在从 /props 读取内置音色...');
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 8000);
+      try {
+        const res = await fetch(`${base}/props`, { signal: ac.signal });
+        if (!res.ok) throw new Error(await readErrorMessage(res));
+        const data = await res.json();
+        const voices = extractVoices(data);
+        if (voices.length === 0) {
+          voiceSelect.innerHTML = '<option value="" selected>-- 不指定（留空）--</option>';
+          setStatus('连接正常，但当前模型未声明内置音色（可用括号风格指令 + 首段自动锁定，或上传参考音频）。', 'ok');
+          return;
+        }
+        voices.sort((a, b) => (b.includes('_zh') ? 1 : 0) - (a.includes('_zh') ? 1 : 0));
+        voiceSelect.innerHTML = '<option value="">-- 不指定（留空）--</option>';
+        for (const v of voices) {
+          const opt = document.createElement('option');
+          opt.value = v;
+          opt.textContent = v.includes('_zh') ? `[中文] ${v}` : v;
+          voiceSelect.appendChild(opt);
+        }
+        const firstZh = voices.find(v => v.includes('_zh')) || voices[0];
+        voiceSelect.value = firstZh;
+        voiceInput.value = firstZh;
+        setStatus(`已加载 ${voices.length} 个内置音色，当前选中：${firstZh}`, 'ok');
+      } catch (err) {
+        const msg = err.name === 'AbortError'
+          ? '请求超时（8 秒），请检查服务地址和后台运行状态。'
+          : `读取失败：${err.message}（请确认后台服务已启动且端口号一致）`;
+        setStatus(msg, 'err');
+      } finally {
+        clearTimeout(timer);
+        if (!isBusy) loadVoicesBtn.disabled = false;
+      }
+    };
+
+    // ---- 在线音色下拉框（单框 Combo Box）与拉取 ----
+    function onlineVoicesCacheKey() {
+      return onlineUrlEl.value.trim().replace(/\/+$/, '');
+    }
+
+    function loadOnlineVoicesCache() {
+      try {
+        const obj = JSON.parse(localStorage.getItem(ONLINE_VOICES_KEY) || '{}');
+        if (!obj || typeof obj !== 'object' || obj.urlKey !== onlineVoicesCacheKey()) return [];
+        return Array.isArray(obj.voices)
+          ? obj.voices
+              .filter(v => v && typeof v.id === 'string' && v.id.trim())
+              .slice(0, MAX_ONLINE_VOICES)
+              .map(v => ({
+                id: v.id.trim(),
+                label: typeof v.label === 'string' && v.label ? v.label : v.id.trim(),
+                group: v.group === 'custom' || v.group === 'builtin' ? v.group : '',
+                isDefault: !!v.isDefault
+              }))
+          : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveOnlineVoicesCache(voices) {
+      try {
+        localStorage.setItem(ONLINE_VOICES_KEY, JSON.stringify({ urlKey: onlineVoicesCacheKey(), voices }));
+      } catch {}
+    }
+
+    function closeOnlineVoiceMenu() {
+      voiceMenuOpen = false;
+      voiceMenuHiIdx = -1;
+      onlineVoiceCombo.classList.remove('open');
+      onlineVoiceMenu.classList.add('hidden');
+      onlineVoiceMenu.classList.remove('open-up');
+      onlineVoiceEl.setAttribute('aria-expanded', 'false');
+    }
+
+    function renderOnlineVoiceMenuItems(filterText = '') {
+      onlineVoiceMenu.innerHTML = '';
+      const q = filterText.trim().toLowerCase();
+      const list = q
+        ? onlineVoices.filter(v => v.id.toLowerCase().includes(q) || (v.label || '').toLowerCase().includes(q))
+        : onlineVoices;
+      const currentVal = onlineVoiceEl.value.trim();
+
+      if (!list.length) {
+        const empty = document.createElement('div');
+        empty.className = 'combo-empty';
+        empty.textContent = '无匹配音色（可直接使用当前输入值）';
+        onlineVoiceMenu.appendChild(empty);
+        voiceMenuHiIdx = -1;
+        return;
+      }
+
+      const appendGroup = (label, items) => {
+        if (!items.length) return;
+        if (label) {
+          const g = document.createElement('div');
+          g.className = 'combo-group';
+          g.textContent = `${label}（${items.length}）`;
+          onlineVoiceMenu.appendChild(g);
+        }
+        for (const v of items) {
+          const opt = document.createElement('button');
+          opt.type = 'button';
+          opt.className = 'combo-option' + (v.id === currentVal ? ' is-selected' : '');
+          opt.setAttribute('role', 'option');
+          opt.setAttribute('aria-selected', String(v.id === currentVal));
+          opt.dataset.value = v.id;
+
+          const txt = document.createElement('span');
+          txt.className = 'combo-option-text';
+          txt.textContent = v.label || v.id;
+          opt.appendChild(txt);
+
+          if (v.isDefault || v.group === 'custom') {
+            const right = document.createElement('span');
+            right.className = 'combo-option-right';
+            if (v.isDefault) {
+              const tag = document.createElement('span');
+              tag.className = 'combo-tag';
+              tag.textContent = '默认';
+              right.appendChild(tag);
+            }
+            if (v.group === 'custom') {
+              const delBtn = document.createElement('span');
+              delBtn.className = 'combo-del';
+              delBtn.setAttribute('role', 'button');
+              delBtn.title = `删除自定义音色 ${v.id}`;
+              delBtn.textContent = '×';
+              delBtn.addEventListener('mousedown', (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                deleteOnlineVoice(v.id);
+              });
+              right.appendChild(delBtn);
+            }
+            opt.appendChild(right);
+          }
+
+          opt.addEventListener('mousedown', (ev) => {
+            ev.preventDefault();
+            onlineVoiceEl.value = v.id;
+            savePrefs();
+            closeOnlineVoiceMenu();
+          });
+          onlineVoiceMenu.appendChild(opt);
+        }
+      };
+
+      const hasGroups = list.some(v => v.group === 'custom' || v.group === 'builtin');
+      if (hasGroups) {
+        appendGroup('自定义音色', list.filter(v => v.group === 'custom'));
+        appendGroup('内置音色', list.filter(v => v.group === 'builtin'));
+        appendGroup('其他音色', list.filter(v => v.group !== 'custom' && v.group !== 'builtin'));
+      } else {
+        appendGroup('', list);
+      }
+      voiceMenuHiIdx = -1;
+    }
+
+    function openOnlineVoiceMenu(filterText = '') {
+      if (!onlineVoices.length) return;
+      renderOnlineVoiceMenuItems(filterText);
+      onlineVoiceMenu.classList.remove('hidden', 'open-up');
+      onlineVoiceCombo.classList.add('open');
+      onlineVoiceEl.setAttribute('aria-expanded', 'true');
+      voiceMenuOpen = true;
+
+      const rect = onlineVoiceCombo.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      if (spaceBelow < 210 && rect.top > spaceBelow) {
+        onlineVoiceMenu.classList.add('open-up');
+      }
+      const sel = onlineVoiceMenu.querySelector('.combo-option.is-selected');
+      if (sel) sel.scrollIntoView({ block: 'nearest' });
+    }
+
+    function moveVoiceMenuHighlight(delta) {
+      if (!voiceMenuOpen) return;
+      const opts = Array.from(onlineVoiceMenu.querySelectorAll('.combo-option'));
+      if (!opts.length) return;
+      voiceMenuHiIdx = (voiceMenuHiIdx + delta + opts.length) % opts.length;
+      opts.forEach((el, i) => el.classList.toggle('is-hi', i === voiceMenuHiIdx));
+      opts[voiceMenuHiIdx].scrollIntoView({ block: 'nearest' });
+    }
+
+    function applyOnlineVoices(voices) {
+      onlineVoices = Array.isArray(voices) ? voices : [];
+      if (!onlineVoices.length) {
+        onlineVoiceEl.classList.remove('has-toggle');
+        onlineVoiceToggleBtn.classList.add('hidden');
+        closeOnlineVoiceMenu();
+        return;
+      }
+      onlineVoiceEl.classList.add('has-toggle');
+      onlineVoiceToggleBtn.classList.remove('hidden');
+      if (voiceMenuOpen) renderOnlineVoiceMenuItems('');
+    }
+
+    onlineVoiceToggleBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (voiceMenuOpen) closeOnlineVoiceMenu();
+      else {
+        onlineVoiceEl.focus();
+        openOnlineVoiceMenu('');
+      }
+    });
+    onlineVoiceEl.addEventListener('input', () => {
+      if (onlineVoices.length) openOnlineVoiceMenu(onlineVoiceEl.value);
+    });
+    onlineVoiceEl.addEventListener('keydown', (e) => {
+      if (!onlineVoices.length) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!voiceMenuOpen) openOnlineVoiceMenu('');
+        moveVoiceMenuHighlight(1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!voiceMenuOpen) openOnlineVoiceMenu('');
+        moveVoiceMenuHighlight(-1);
+      } else if (e.key === 'Enter' && voiceMenuOpen && voiceMenuHiIdx >= 0) {
+        const picked = onlineVoiceMenu.querySelectorAll('.combo-option')[voiceMenuHiIdx];
+        if (picked && picked.dataset.value) {
+          e.preventDefault();
+          onlineVoiceEl.value = picked.dataset.value;
+          savePrefs();
+          closeOnlineVoiceMenu();
+        }
+      } else if (e.key === 'Escape' && voiceMenuOpen) {
+        e.preventDefault();
+        closeOnlineVoiceMenu();
+      }
+    });
+    onlineVoiceEl.addEventListener('blur', () => {
+      setTimeout(() => {
+        if (!onlineVoiceCombo.contains(document.activeElement)) closeOnlineVoiceMenu();
+      }, 120);
+    });
+    document.addEventListener('click', (e) => {
+      if (voiceMenuOpen && !onlineVoiceCombo.contains(e.target)) closeOnlineVoiceMenu();
+    });
+
+    function buildOnlineVoiceCandidates(endpoint) {
+      let u;
+      try { u = new URL(endpoint); } catch { return []; }
+      const origin = u.origin;
+      const vMatch = u.pathname.match(/^(.*?\/v\d+)(?:\/|$)/i);
+      const stripped = u.pathname.replace(/\/audio\/speech\/?$/i, '').replace(/\/+$/, '');
+      const prefix = vMatch ? origin + vMatch[1] : origin + stripped;
+      return [...new Set([
+        `${prefix}/audio/voices`,
+        `${prefix}/voices`,
+        `${origin}/v1/audio/voices`,
+        `${origin}/v1/voices`,
+        `${origin}/voices`
+      ])];
+    }
+
+    function normalizeOnlineVoiceItem(item, fallbackId = '') {
+      if (typeof item === 'string') {
+        const id = item.trim();
+        return id ? { id, label: id } : null;
+      }
+      if (!item || typeof item !== 'object') return null;
+      const idRaw = item.id ?? item.voice_id ?? item.voice ?? item.speaker_id ?? item.speaker ?? item.key ?? fallbackId ?? item.name;
+      const id = typeof idRaw === 'string' || typeof idRaw === 'number' ? String(idRaw).trim() : '';
+      if (!id) return null;
+      const nameRaw = item.display_name ?? item.displayName ?? item.label ?? item.title ?? item.name;
+      const name = typeof nameRaw === 'string' ? nameRaw.trim() : '';
+      const meta = [item.language || item.lang || item.locale, item.gender, item.type]
+        .filter(x => typeof x === 'string' && x.trim())
+        .map(x => x.trim())
+        .join(' · ');
+      let label = name && name !== id ? `${name} (${id})` : id;
+      if (meta) label += ` — ${meta}`;
+      return { id, label };
+    }
+
+    function extractOnlineVoiceList(data) {
+      let items = [];
+      let defaultVoice = '';
+      if (Array.isArray(data)) {
+        items = data.map(x => normalizeOnlineVoiceItem(x));
+      } else if (data && typeof data === 'object') {
+        if (typeof data.default === 'string') defaultVoice = data.default.trim();
+        if (Array.isArray(data.builtin) || Array.isArray(data.custom)) {
+          const tag = (arr, group) => (Array.isArray(arr) ? arr.map(x => {
+            const v = normalizeOnlineVoiceItem(x);
+            return v ? { ...v, group } : null;
+          }) : []);
+          items = [...tag(data.custom, 'custom'), ...tag(data.builtin, 'builtin'), ...tag(data.voices, '')];
+        } else {
+          const keys = ['voices', 'data', 'speakers', 'items', 'built_in_voices', 'builtin_voices', 'presets', 'result', 'list'];
+          const arr = keys.map(k => data[k]).find(Array.isArray) || null;
+          if (arr) {
+            items = arr.map(x => normalizeOnlineVoiceItem(x));
+          } else {
+            const skip = new Set(['object', 'status', 'code', 'message', 'error', 'success', 'detail', 'model', 'default']);
+            const nested = data.voices && typeof data.voices === 'object' && !Array.isArray(data.voices) ? data.voices : data;
+            items = Object.entries(nested)
+              .filter(([k, v]) => !skip.has(k) && (typeof v === 'string' || (v && typeof v === 'object' && !Array.isArray(v))))
+              .map(([k, v]) => (typeof v === 'string'
+                ? { id: k.trim(), label: v.trim() && v.trim() !== k.trim() ? `${v.trim()} (${k.trim()})` : k.trim() }
+                : normalizeOnlineVoiceItem(v, k)));
+          }
+        }
+      }
+      const seen = new Set();
+      const out = [];
+      for (const v of items) {
+        if (!v || !v.id || seen.has(v.id)) continue;
+        seen.add(v.id);
+        out.push({
+          id: v.id,
+          label: v.label || v.id,
+          group: v.group === 'custom' || v.group === 'builtin' ? v.group : '',
+          isDefault: !!(defaultVoice && v.id === defaultVoice)
+        });
+        if (out.length >= MAX_ONLINE_VOICES) break;
+      }
+      return { list: out, defaultVoice };
+    }
+
+    function getValidatedOnlineUrl() {
+      const raw = onlineUrlEl.value.trim();
+      if (!raw || !/^https?:\/\//i.test(raw)) {
+        setStatus('请填写有效的在线 TTS Endpoint（以 http:// 或 https:// 开头）。', 'err');
+        onlineUrlEl.focus();
+        return null;
+      }
+      return raw;
+    }
+
+    loadOnlineVoicesBtn.onclick = async () => {
+      const endpoint = getValidatedOnlineUrl();
+      if (!endpoint) return;
+      savePrefs();
+      const urls = buildOnlineVoiceCandidates(endpoint);
+      if (!urls.length) {
+        setStatus('无法解析 TTS Endpoint 地址。', 'err');
+        return;
+      }
+
+      loadOnlineVoicesBtn.disabled = true;
+      const key = onlineKeyEl.value.trim();
+      const tried = [];
+
+      const doGet = async (url, withAuth, signal) => {
+        const headers = {};
+        if (withAuth && key) headers['Authorization'] = `Bearer ${key}`;
+        return fetch(url, { headers, signal });
+      };
+
+      try {
+        for (const url of urls) {
+          const ac = new AbortController();
+          const timer = setTimeout(() => ac.abort(), 8000);
+          const shortPath = (() => { try { return new URL(url).pathname; } catch { return url; } })();
+          setStatus(`正在读取在线音色：${shortPath} ...`);
+          try {
+            // 优先使用无自定义头的简单 GET，避免触发 OPTIONS 预检被服务端 403 拦截
+            let res = await doGet(url, false, ac.signal);
+            if (!res.ok && [401, 403].includes(res.status) && key) {
+              res = await doGet(url, true, ac.signal);
+            }
+            if (res.ok) {
+              const ct = (res.headers.get('content-type') || '').toLowerCase();
+              if (!ct.includes('json')) {
+                tried.push(`${shortPath}（非 JSON: ${ct || '未知'}）`);
+                continue;
+              }
+              const data = await res.json();
+              const { list, defaultVoice } = extractOnlineVoiceList(data);
+              if (!list.length) throw new Error(`${shortPath} 连接成功，但未解析出音色字段`);
+              lastOnlineVoicesEndpoint = url;
+              applyOnlineVoices(list);
+              saveOnlineVoicesCache(list);
+              if (!onlineVoiceEl.value.trim() && (defaultVoice || list[0]?.id)) {
+                onlineVoiceEl.value = defaultVoice || list[0].id;
+                savePrefs();
+              }
+              const builtinN = list.filter(v => v.group === 'builtin').length;
+              const customN = list.filter(v => v.group === 'custom').length;
+              const parts = [];
+              if (builtinN) parts.push(`内置 ${builtinN}`);
+              if (customN) parts.push(`自定义 ${customN}`);
+              if (defaultVoice) parts.push(`默认：${defaultVoice}`);
+              setStatus(`已从 ${shortPath} 读取 ${list.length} 个音色${parts.length ? `（${parts.join('，')}）` : ''}，可在音色框右侧下拉选择。`, 'ok');
+              return;
+            }
+            const errMsg = await readErrorMessage(res);
+            tried.push(`${shortPath}（HTTP ${res.status}）`);
+            if ([404, 405, 501].includes(res.status)) continue;
+            throw new Error(`${shortPath} 返回 ${errMsg}`);
+          } catch (err) {
+            if (err.name === 'AbortError') throw new Error(`${shortPath} 请求超时（8 秒）`);
+            throw err;
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+        setStatus(`未找到可用音色接口：${tried.join('；')}。可手动填写音色名。`, 'err');
+      } catch (err) {
+        setStatus(`读取在线音色失败：${err.message}`, 'err');
+      } finally {
+        if (!isBusy) loadOnlineVoicesBtn.disabled = false;
+      }
+    };
+
+    // ---- 在线参考音色上传、锁定与删除 ----
+    const VOICE_ID_RE = /^[A-Za-z0-9_-]{1,48}$/;
+    const MAX_ONLINE_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+    function resolveOnlineVoicesEndpoint() {
+      const endpoint = getValidatedOnlineUrl();
+      if (!endpoint) return null;
+      if (lastOnlineVoicesEndpoint) {
+        try {
+          const curOrigin = new URL(endpoint).origin;
+          if (new URL(lastOnlineVoicesEndpoint).origin === curOrigin) return lastOnlineVoicesEndpoint;
+        } catch {}
+      }
+      const cands = buildOnlineVoiceCandidates(endpoint);
+      return cands[0] || null;
+    }
+
+    function updateOnlineAnchorBar() {
+      if (!onlineAnchorVoice) {
+        onlineAnchorBar.style.display = 'none';
+        return;
+      }
+      onlineAnchorBar.style.display = 'flex';
+      onlineAnchorText.textContent = `已注册并切换至在线参考音：${onlineAnchorLabel}`;
+      playOnlineAnchorBtn.style.display = onlineAnchorUrl ? 'inline-block' : 'none';
+    }
+
+    function clearOnlineAnchorState() {
+      if (onlineAnchorUrl) {
+        URL.revokeObjectURL(onlineAnchorUrl);
+        onlineAnchorUrl = null;
+      }
+      onlineAnchorVoice = '';
+      onlineAnchorLabel = '';
+      updateOnlineAnchorBar();
+    }
+
+    function setOnlineAnchorState(voiceId, blob, duration) {
+      if (onlineAnchorUrl) URL.revokeObjectURL(onlineAnchorUrl);
+      onlineAnchorVoice = voiceId;
+      onlineAnchorUrl = blob ? URL.createObjectURL(blob) : null;
+      const durStr = typeof duration === 'number' ? ` · ${duration.toFixed(1)}s` : '';
+      onlineAnchorLabel = `${voiceId}${durStr}`;
+      updateOnlineAnchorBar();
+    }
+
+    async function refreshOnlineVoicesSilent(voicesEndpoint, fallbackCustom) {
+      try {
+        const res = await fetch(voicesEndpoint);
+        if (res.ok) {
+          const data = await res.json();
+          const { list, defaultVoice } = extractOnlineVoiceList(data);
+          if (list.length) {
+            lastOnlineVoicesEndpoint = voicesEndpoint;
+            applyOnlineVoices(list);
+            saveOnlineVoicesCache(list);
+            return { list, defaultVoice };
+          }
+        }
+      } catch {}
+      if (Array.isArray(fallbackCustom)) {
+        const builtins = onlineVoices.filter(v => v.group === 'builtin');
+        const customSet = new Set(fallbackCustom);
+        const merged = [
+          ...fallbackCustom.map(id => ({ id, label: id, group: 'custom', isDefault: false })),
+          ...builtins.filter(v => !customSet.has(v.id))
+        ];
+        applyOnlineVoices(merged);
+        saveOnlineVoicesCache(merged);
+        return { list: merged, defaultVoice: '' };
+      }
+      return { list: onlineVoices, defaultVoice: '' };
+    }
+
+    function validateOnlineVoiceName(name) {
+      if (!name) {
+        setStatus('请填写音色 ID（name，仅支持字母、数字、下划线和连字符，1~48 位）。', 'err');
+        return false;
+      }
+      if (!VOICE_ID_RE.test(name)) {
+        setStatus('音色 ID 格式无效：仅允许字母、数字、_、-，长度 1~48 位。', 'err');
+        return false;
+      }
+      const isBuiltin = onlineVoices.some(v => v.id === name && v.group === 'builtin');
+      if (isBuiltin) {
+        setStatus(`音色名「${name}」与内置音色重名，请换一个自定义名称。`, 'err');
+        return false;
+      }
+      return true;
+    }
+
+    async function uploadOnlineVoiceBlob({ blob, filename, name, refText, language }) {
+      const voicesEndpoint = resolveOnlineVoicesEndpoint();
+      if (!voicesEndpoint) return null;
+      const apiKey = onlineKeyEl.value.trim();
+      if (!apiKey && !isLocalHttpUrl(voicesEndpoint)) {
+        setStatus('上传参考音色需要填写 new-api 的 sk-... 令牌。', 'err');
+        onlineKeyEl.focus();
+        return null;
+      }
+      if (!validateOnlineVoiceName(name)) return null;
+      if (!refText) {
+        setStatus('请填写参考音频对应的准确原文（ref_text 为必填项）。', 'err');
+        return null;
+      }
+      if (blob.size > MAX_ONLINE_UPLOAD_BYTES) {
+        setStatus(`音频文件超过 10 MB 上限（当前 ${(blob.size / 1024 / 1024).toFixed(2)} MB）。`, 'err');
+        return null;
+      }
+
+      const fd = new FormData();
+      fd.append('file', blob, filename || `${name}.wav`);
+      fd.append('name', name);
+      fd.append('ref_text', refText);
+      fd.append('overwrite', 'true');
+      if (language) fd.append('language', language);
+
+      const headers = {};
+      if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 30000);
+      try {
+        const res = await fetch(voicesEndpoint, { method: 'POST', headers, body: fd, signal: ac.signal });
+        if (!res.ok) throw new Error(await readErrorMessage(res));
+        const data = await res.json();
+        const voiceId = data.voice || data.id || name;
+        await refreshOnlineVoicesSilent(voicesEndpoint, data.custom);
+        onlineVoiceEl.value = voiceId;
+        savePrefs();
+        setOnlineAnchorState(voiceId, blob, typeof data.duration === 'number' ? data.duration : null);
+        return data;
+      } catch (err) {
+        if (err.name === 'AbortError') throw new Error('上传超时（30 秒）');
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function deleteOnlineVoice(name) {
+      if (isBusy) return;
+      const voicesEndpoint = resolveOnlineVoicesEndpoint();
+      if (!voicesEndpoint) return;
+      const apiKey = onlineKeyEl.value.trim();
+      if (!apiKey && !isLocalHttpUrl(voicesEndpoint)) {
+        setStatus('删除自定义音色需要填写 new-api 的 sk-... 令牌。', 'err');
+        onlineKeyEl.focus();
+        return;
+      }
+      if (!confirm(`确定要从云端永久删除自定义音色「${name}」吗？`)) return;
+
+      closeOnlineVoiceMenu();
+      const prevDisabled = uploadOnlineVoiceBtn.disabled;
+      const prevDelDisabled = deleteOnlineAnchorBtn.disabled;
+      uploadOnlineVoiceBtn.disabled = true;
+      deleteOnlineAnchorBtn.disabled = true;
+      setStatus(`正在删除云端音色「${name}」...`);
+      const headers = {};
+      if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+      try {
+        const res = await fetch(`${voicesEndpoint}/${encodeURIComponent(name)}`, { method: 'DELETE', headers });
+        if (!res.ok) throw new Error(await readErrorMessage(res));
+        const data = await res.json();
+        const { list, defaultVoice } = await refreshOnlineVoicesSilent(voicesEndpoint, data.custom);
+        if (onlineAnchorVoice === name) clearOnlineAnchorState();
+        if (onlineVoiceEl.value.trim() === name) {
+          onlineVoiceEl.value = defaultVoice || list.find(v => v.isDefault)?.id || list[0]?.id || '';
+          savePrefs();
+        }
+        setStatus(`已删除云端自定义音色「${name}」。`, 'ok');
+      } catch (err) {
+        setStatus(`删除音色失败：${err.message}`, 'err');
+      } finally {
+        if (!isBusy) {
+          uploadOnlineVoiceBtn.disabled = prevDisabled;
+          deleteOnlineAnchorBtn.disabled = prevDelDisabled;
+        }
+      }
+    }
+
+    async function lockOnlineChunkAsAnchor(item, idx) {
+      if (isBusy) return;
+      const defaultName = onlineAnchorVoice && VOICE_ID_RE.test(onlineAnchorVoice)
+        ? onlineAnchorVoice
+        : `anchor_${idx + 1}`;
+      const entered = prompt(`将第 #${idx + 1} 段注册为在线自定义音色，请输入音色 ID（字母/数字/_/-，同名会覆盖）：`, defaultName);
+      if (entered === null) return;
+      const name = entered.trim();
+      if (!validateOnlineVoiceName(name)) return;
+
+      const existsCustom = onlineVoices.some(v => v.id === name && v.group === 'custom');
+      if (existsCustom && name !== onlineAnchorVoice && !confirm(`自定义音色「${name}」已存在，是否覆盖？`)) return;
+
+      setBusy(true);
+      setStatus(`正在上传第 #${idx + 1} 段并注册为在线音色「${name}」...`);
+      try {
+        const data = await uploadOnlineVoiceBlob({
+          blob: item.blob,
+          filename: `${name}.wav`,
+          name,
+          refText: item.displayText,
+          language: onlineRefLangEl.value
+        });
+        if (data) {
+          const durStr = typeof data.duration === 'number' ? `，时长 ${data.duration.toFixed(2)}s` : '';
+          const langStr = data.language ? `，语言 ${data.language}` : '';
+          setStatus(`已将第 #${idx + 1} 段注册为在线音色「${data.voice || name}」${durStr}${langStr}并切换过去。之后点「生成语音」即可全局锁定该声线。`, 'ok');
+        }
+      } catch (err) {
+        setStatus(`注册在线参考音失败：${err.message}`, 'err');
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    clearOnlineRefBtn.onclick = () => {
+      onlineRefFileEl.value = '';
+      setStatus('已清除待上传的参考音频文件。');
+    };
+
+    uploadOnlineVoiceBtn.onclick = async () => {
+      if (isBusy) return;
+      const file = onlineRefFileEl.files && onlineRefFileEl.files[0];
+      if (!file) {
+        setStatus('请先选择要上传的参考音频文件。', 'err');
+        onlineRefFileEl.focus();
+        return;
+      }
+      const name = onlineRefNameEl.value.trim();
+      if (!validateOnlineVoiceName(name)) {
+        onlineRefNameEl.focus();
+        return;
+      }
+      const refText = onlineRefTextEl.value.trim();
+      if (!refText) {
+        setStatus('请填写参考音频对应的准确原文（ref_text 为必填项）。', 'err');
+        onlineRefTextEl.focus();
+        return;
+      }
+      const existsCustom = onlineVoices.some(v => v.id === name && v.group === 'custom');
+      if (existsCustom && !confirm(`自定义音色「${name}」已存在，是否覆盖？`)) return;
+
+      setBusy(true);
+      setStatus(`正在上传并注册音色「${name}」...`);
+      try {
+        const data = await uploadOnlineVoiceBlob({
+          blob: file,
+          filename: file.name,
+          name,
+          refText,
+          language: onlineRefLangEl.value
+        });
+        if (data) {
+          const durStr = typeof data.duration === 'number' ? `，时长 ${data.duration.toFixed(2)}s` : '';
+          const langStr = data.language ? `，语言 ${data.language}` : '';
+          setStatus(`已注册自定义音色「${data.voice || name}」${durStr}${langStr}，并设为当前音色。`, 'ok');
+        }
+      } catch (err) {
+        setStatus(`上传音色失败：${err.message}`, 'err');
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    playOnlineAnchorBtn.onclick = () => {
+      if (!onlineAnchorUrl) return;
+      stopPreview();
+      player.pause();
+      previewAudio = new Audio(onlineAnchorUrl);
+      previewAudio.play().catch(() => {});
+    };
+
+    unlinkOnlineAnchorBtn.onclick = () => {
+      clearOnlineAnchorState();
+      setStatus('已解除本地锚点记录（云端音色仍保留，可在音色下拉列表中继续选用或删除）。');
+    };
+
+    deleteOnlineAnchorBtn.onclick = () => {
+      if (!onlineAnchorVoice) return;
+      deleteOnlineVoice(onlineAnchorVoice);
+    };
+
+    async function synthesizeOnlineOne(endpoint, apiKey, model, voice, text, signal) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+      const t0 = performance.now();
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ model, voice, input: text }),
+        signal
+      });
+      if (!res.ok) throw new Error(await readErrorMessage(res));
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) throw new Error('服务返回了空音频');
+      const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
+      const duration = await getWavDuration(blob);
+      return {
+        displayText: text,
+        requestText: text,
+        usedRefBlob: null,
+        usedRefName: '',
+        isAutoAnchorSource: false,
+        isOnline: true,
+        onlineVoice: voice,
+        blob,
+        url: URL.createObjectURL(blob),
+        elapsed,
+        duration
+      };
+    }
+
+    function parseWav(buf) {
+      if (buf.byteLength < 44) return null;
+      const view = new DataView(buf);
+      const riff = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+      const wave = String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11));
+      if (riff !== 'RIFF' || wave !== 'WAVE') return null;
+
+      let offset = 12;
+      let fmt = null;
+      let pcm = null;
+      while (offset + 8 <= buf.byteLength) {
+        const id = String.fromCharCode(
+          view.getUint8(offset),
+          view.getUint8(offset + 1),
+          view.getUint8(offset + 2),
+          view.getUint8(offset + 3)
+        );
+        const size = view.getUint32(offset + 4, true);
+        const start = offset + 8;
+        if (start > buf.byteLength) break;
+        if (id === 'fmt ' && Math.min(start + size, buf.byteLength) - start >= 16) {
+          fmt = {
+            audioFormat: view.getUint16(start, true),
+            numChannels: view.getUint16(start + 2, true),
+            sampleRate: view.getUint32(start + 4, true),
+            byteRate: view.getUint32(start + 8, true),
+            blockAlign: view.getUint16(start + 12, true),
+            bitsPerSample: view.getUint16(start + 14, true)
+          };
+        } else if (id === 'data') {
+          const pcmEnd = size === 0xFFFFFFFF ? buf.byteLength : Math.min(start + size, buf.byteLength);
+          if (pcmEnd >= start) {
+            pcm = new Uint8Array(buf, start, pcmEnd - start);
+          }
+        }
+        if (size === 0xFFFFFFFF) break;
+        offset = start + size + (size & 1);
+      }
+      if (!fmt || !pcm) return null;
+      return { fmt, pcm };
+    }
+
+    async function getWavDuration(blob) {
+      try {
+        const parsed = parseWav(await blob.arrayBuffer());
+        if (!parsed || !parsed.fmt.byteRate) return null;
+        return parsed.pcm.byteLength / parsed.fmt.byteRate;
+      } catch {
+        return null;
+      }
+    }
+
+    async function mergeWavBlobs(blobs, gapMs = 0) {
+      if (blobs.length === 0) return null;
+      if (blobs.length === 1) return blobs[0];
+
+      const pcmParts = [];
+      let fmtRef = null;
+      let totalPcmBytes = 0;
+
+      for (const blob of blobs) {
+        const parsed = parseWav(await blob.arrayBuffer());
+        if (!parsed) return null;
+        const { fmt, pcm } = parsed;
+        if ((fmt.audioFormat !== 1 && fmt.audioFormat !== 3) || fmt.blockAlign <= 0 || fmt.byteRate <= 0) return null;
+        if (!fmtRef) fmtRef = fmt;
+        else if (
+          fmt.audioFormat !== fmtRef.audioFormat ||
+          fmt.numChannels !== fmtRef.numChannels ||
+          fmt.sampleRate !== fmtRef.sampleRate ||
+          fmt.blockAlign !== fmtRef.blockAlign ||
+          fmt.bitsPerSample !== fmtRef.bitsPerSample
+        ) {
+          return null;
+        }
+        pcmParts.push(pcm);
+        totalPcmBytes += pcm.byteLength;
+      }
+
+      const gapFrames = gapMs > 0 ? Math.round((fmtRef.sampleRate * gapMs) / 1000) : 0;
+      const gapBytes = gapFrames * fmtRef.blockAlign;
+      if (gapBytes > 0) {
+        totalPcmBytes += gapBytes * (pcmParts.length - 1);
+      }
+
+      const out = new ArrayBuffer(44 + totalPcmBytes);
+      const dv = new DataView(out);
+      const writeStr = (pos, str) => {
+        for (let i = 0; i < str.length; i++) dv.setUint8(pos + i, str.charCodeAt(i));
+      };
+      writeStr(0, 'RIFF');
+      dv.setUint32(4, 36 + totalPcmBytes, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      dv.setUint32(16, 16, true);
+      dv.setUint16(20, fmtRef.audioFormat, true);
+      dv.setUint16(22, fmtRef.numChannels, true);
+      dv.setUint32(24, fmtRef.sampleRate, true);
+      dv.setUint32(28, fmtRef.byteRate, true);
+      dv.setUint16(32, fmtRef.blockAlign, true);
+      dv.setUint16(34, fmtRef.bitsPerSample, true);
+      writeStr(36, 'data');
+      dv.setUint32(40, totalPcmBytes, true);
+
+      const dst = new Uint8Array(out, 44);
+      const isUint8Pcm = fmtRef.audioFormat === 1 && fmtRef.bitsPerSample === 8;
+      let pos = 0;
+      for (let i = 0; i < pcmParts.length; i++) {
+        const part = pcmParts[i];
+        dst.set(part, pos);
+        pos += part.byteLength;
+        if (gapBytes > 0 && i < pcmParts.length - 1) {
+          if (isUint8Pcm) dst.fill(128, pos, pos + gapBytes);
+          pos += gapBytes;
+        }
+      }
+      return new Blob([out], { type: 'audio/wav' });
+    }
+
+    function getPersistentRef() {
+      if (refFileEl.files && refFileEl.files[0]) {
+        return { blob: refFileEl.files[0], name: refFileEl.files[0].name };
+      }
+      if (manualAnchorBlob) {
+        return { blob: manualAnchorBlob, name: 'locked_anchor.wav' };
+      }
+      return null;
+    }
+
+    async function synthesizeOne(base, requestText, displayText, refObj, isAutoAnchorSource, signal) {
+      const lang = langSelect.value;
+      const voice = voiceInput.value.trim();
+      const seedRaw = seedInput.value.trim();
+
+      const fd = new FormData();
+      fd.append('input', requestText);
+      if (lang) fd.append('lang', lang);
+      if (seedRaw !== '' && /^\d+$/.test(seedRaw)) fd.append('seed', seedRaw);
+
+      if (refObj && refObj.blob) {
+        fd.append('speaker_ref', refObj.blob, refObj.name || 'anchor_ref.wav');
+      } else if (voice) {
+        fd.append('voice', voice);
+      }
+
+      const t0 = performance.now();
+      const res = await fetch(`${base}/tts`, { method: 'POST', body: fd, signal });
+      if (!res.ok) throw new Error(await readErrorMessage(res));
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) throw new Error('服务返回了空音频');
+      const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
+      const duration = await getWavDuration(blob);
+      return {
+        displayText,
+        requestText,
+        usedRefBlob: refObj ? refObj.blob : null,
+        usedRefName: refObj ? (refObj.name || 'anchor_ref.wav') : '',
+        isAutoAnchorSource,
+        isOnline: false,
+        onlineVoice: '',
+        blob,
+        url: URL.createObjectURL(blob),
+        elapsed,
+        duration
+      };
+    }
+
+    async function updateMergedAudio(autoPlay) {
+      stopPreview();
+      player.onended = null;
+      if (mergedUrl) {
+        URL.revokeObjectURL(mergedUrl);
+        mergedUrl = null;
+      }
+      if (chunkItems.length === 0) {
+        player.style.display = 'none';
+        dl.style.display = 'none';
+        return;
+      }
+
+      const gapMs = parseInt(gapSelect.value, 10) || 0;
+      const merged = await mergeWavBlobs(chunkItems.map(c => c.blob), gapMs);
+      if (merged) {
+        mergedUrl = URL.createObjectURL(merged);
+        player.src = mergedUrl;
+        player.style.display = 'block';
+        dl.href = mergedUrl;
+        dl.download = makeDownloadName('tts_output');
+        dl.textContent = chunkItems.length > 1
+          ? `下载合并完整音频 (.wav，共 ${chunkItems.length} 段)`
+          : '下载音频 (.wav)';
+        dl.style.display = 'inline-block';
+        if (autoPlay) player.play().catch(() => {});
+      } else {
+        let idx = 0;
+        const playNext = () => {
+          if (idx >= chunkItems.length) return;
+          player.src = chunkItems[idx++].url;
+          player.style.display = 'block';
+          player.play().catch(() => {});
+        };
+        player.onended = playNext;
+        dl.style.display = 'none';
+        if (autoPlay) playNext();
+        else {
+          player.src = chunkItems[0].url;
+          player.style.display = 'block';
+        }
+      }
+    }
+
+    function renderChunks() {
+      chunkListEl.innerHTML = '';
+      if (chunkItems.length === 0) {
+        chunkBox.style.display = 'none';
+        return;
+      }
+      chunkBox.style.display = 'block';
+      const hasOnlineChunk = chunkItems.some(c => c.isOnline);
+      chunkTitleEl.textContent = hasOnlineChunk
+        ? '分段明细（在线模式满意某段后可点「设为参考音」，自动上传注册为云端音色并切换）'
+        : '分段明细（满意某段后点「设为参考音」，之后再次点「生成语音」即可全局锁定该声线）';
+      chunkItems.forEach((item, idx) => {
+        const row = document.createElement('div');
+        row.className = 'chunk-item';
+
+        const idxEl = document.createElement('span');
+        idxEl.className = 'chunk-idx';
+        idxEl.textContent = `#${idx + 1}`;
+        row.appendChild(idxEl);
+
+        if (item.isOnline) {
+          const badge = document.createElement('span');
+          badge.className = 'chunk-badge online';
+          badge.textContent = item.onlineVoice ? `在线 · ${item.onlineVoice}` : '在线';
+          row.appendChild(badge);
+        } else if (item.isAutoAnchorSource) {
+          const badge = document.createElement('span');
+          badge.className = 'chunk-badge';
+          badge.textContent = '首段锚点';
+          row.appendChild(badge);
+        } else if (item.usedRefBlob) {
+          const badge = document.createElement('span');
+          badge.className = 'chunk-badge';
+          badge.textContent = '已锁音';
+          row.appendChild(badge);
+        }
+
+        const textSpan = document.createElement('span');
+        textSpan.className = 'chunk-text';
+        textSpan.textContent = item.displayText;
+        textSpan.title = `实际发送：${item.requestText}`;
+        row.appendChild(textSpan);
+
+        const timeEl = document.createElement('span');
+        timeEl.className = 'chunk-time';
+        timeEl.textContent = item.duration
+          ? `${item.elapsed}s (${item.duration.toFixed(1)}s音频)`
+          : `${item.elapsed}s`;
+        row.appendChild(timeEl);
+
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = 'btn btn-secondary btn-sm';
+        playBtn.textContent = '试听';
+        playBtn.onclick = () => {
+          stopPreview();
+          player.pause();
+          previewAudio = new Audio(item.url);
+          previewAudio.play().catch(() => {});
+        };
+        row.appendChild(playBtn);
+
+        const lockBtn = document.createElement('button');
+        lockBtn.type = 'button';
+        lockBtn.className = 'btn btn-accent btn-sm js-lock';
+        lockBtn.textContent = '设为参考音';
+        lockBtn.disabled = isBusy;
+        lockBtn.onclick = () => (item.isOnline ? lockOnlineChunkAsAnchor(item, idx) : lockManualAnchor(item, idx));
+        row.appendChild(lockBtn);
+
+        const retryBtn = document.createElement('button');
+        retryBtn.type = 'button';
+        retryBtn.className = 'btn btn-secondary btn-sm js-retry';
+        retryBtn.textContent = '重生成';
+        retryBtn.disabled = isBusy;
+        retryBtn.onclick = () => retryChunk(idx);
+        row.appendChild(retryBtn);
+
+        chunkListEl.appendChild(row);
+      });
+    }
+
+    async function retryChunk(idx) {
+      const old = chunkItems[idx];
+      if (isBusy || !old) return;
+
+      if (old.isOnline) {
+        const endpoint = getValidatedOnlineUrl();
+        if (!endpoint) return;
+        const apiKey = onlineKeyEl.value.trim();
+        if (!apiKey && !isLocalHttpUrl(endpoint)) {
+          setStatus('请先填写 API Key（免密本地服务可使用 localhost 地址）。', 'err');
+          onlineKeyEl.focus();
+          return;
+        }
+        const model = onlineModelEl.value.trim();
+        const voice = onlineVoiceEl.value.trim();
+        savePrefs();
+
+        controller = new AbortController();
+        setBusy(true);
+        setStatus(`正在重生成第 #${idx + 1} 段（在线）...`);
+        try {
+          const next = await synthesizeOnlineOne(endpoint, apiKey, model, voice, old.displayText, controller.signal);
+          URL.revokeObjectURL(old.url);
+          chunkItems[idx] = next;
+          renderChunks();
+          await updateMergedAudio(false);
+          stopPreview();
+          player.pause();
+          previewAudio = new Audio(next.url);
+          previewAudio.play().catch(() => {});
+          setStatus(`第 #${idx + 1} 段已重生成（${next.elapsed} 秒，音色：${voice || '默认'}），完整合并音频已更新。`, 'ok');
+        } catch (err) {
+          if (err.name !== 'AbortError') {
+            setStatus(`第 #${idx + 1} 段重生成失败：${err.message}`, 'err');
+          }
+        } finally {
+          setBusy(false);
+          controller = null;
+        }
+        return;
+      }
+
+      const base = getValidatedBaseUrl();
+      if (!base) return;
+      savePrefs();
+
+      controller = new AbortController();
+      setBusy(true);
+      setStatus(`正在重生成第 #${idx + 1} 段...`);
+      try {
+        const refObj = old.usedRefBlob ? { blob: old.usedRefBlob, name: old.usedRefName } : null;
+        const next = await synthesizeOne(base, old.requestText, old.displayText, refObj, old.isAutoAnchorSource, controller.signal);
+        URL.revokeObjectURL(old.url);
+        chunkItems[idx] = next;
+        renderChunks();
+        await updateMergedAudio(false);
+        stopPreview();
+        player.pause();
+        previewAudio = new Audio(next.url);
+        previewAudio.play().catch(() => {});
+        setStatus(
+          old.isAutoAnchorSource
+            ? '第 #1 段已重新生成。若想让其余段落跟随新声音，请点第 #1 段的「设为参考音」后再点「生成语音」。'
+            : `第 #${idx + 1} 段已按原参考条件重生成（${next.elapsed} 秒），完整合并音频已更新。`,
+          'ok'
+        );
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setStatus(`第 #${idx + 1} 段重生成失败：${err.message}`, 'err');
+        }
+      } finally {
+        setBusy(false);
+        controller = null;
+      }
+    }
+
+    stopBtn.onclick = () => {
+      stopPreview();
+      player.pause();
+      if (controller) {
+        controller.abort();
+        setStatus(
+          chunkItems.length > 0
+            ? `已中止（保留已完成的前 ${chunkItems.length} 段）。`
+            : '已中止本次生成请求。',
+          'warn'
+        );
+      }
+    };
+
+    genBtn.onclick = async () => {
+      const rawText = textEl.value.trim();
+      if (!rawText) {
+        setStatus('请输入要合成的文本。', 'warn');
+        textEl.focus();
+        return;
+      }
+
+      if (isOnlineMode()) {
+        const endpoint = getValidatedOnlineUrl();
+        if (!endpoint) return;
+        const apiKey = onlineKeyEl.value.trim();
+        if (!apiKey && !isLocalHttpUrl(endpoint)) {
+          setStatus('请先填写 API Key（new-api 的 sk-... 令牌；免密本地服务可使用 localhost 地址）。', 'err');
+          onlineKeyEl.focus();
+          return;
+        }
+        const model = onlineModelEl.value.trim();
+        const voice = onlineVoiceEl.value.trim();
+        savePrefs();
+
+        const modeVal = parseInt(chunkModeEl.value, 10);
+        const { chunks } = prepareInput(rawText, modeVal);
+        if (chunks.length === 0) {
+          setStatus('未检测到有效正文内容，请检查输入文本。', 'warn');
+          textEl.focus();
+          return;
+        }
+
+        clearResults();
+        controller = new AbortController();
+        setBusy(true);
+        const t0 = performance.now();
+        try {
+          for (let i = 0; i < chunks.length; i++) {
+            setStatus(`正在请求在线合成第 ${i + 1} / ${chunks.length} 段（音色：${voice || '默认'}）...`);
+            const item = await synthesizeOnlineOne(endpoint, apiKey, model, voice, chunks[i], controller.signal);
+            chunkItems.push(item);
+            renderChunks();
+          }
+          await updateMergedAudio(true);
+          setStatus(
+            `全部 ${chunks.length} 段在线合成完成（模型：${model || '默认'}，音色：${voice || '默认'}），总耗时 ${((performance.now() - t0) / 1000).toFixed(1)} 秒。`,
+            'ok'
+          );
+        } catch (err) {
+          if (chunkItems.length > 0) await updateMergedAudio(false);
+          if (err.name !== 'AbortError') {
+            setStatus(`在线合成出错（已完成 ${chunkItems.length} / ${chunks.length} 段）：${err.message}`, 'err');
+          }
+        } finally {
+          setBusy(false);
+          controller = null;
+        }
+        return;
+      }
+
+      const base = getValidatedBaseUrl();
+      if (!base) return;
+      savePrefs();
+
+      const modeVal = parseInt(chunkModeEl.value, 10);
+      const { effectiveTag, chunks, hasDoubleTagWarning } = prepareInput(rawText, modeVal);
+      if (chunks.length === 0) {
+        setStatus('未检测到有效正文内容，请检查输入文本。', 'warn');
+        textEl.focus();
+        return;
+      }
+
+      const persistentRef = getPersistentRef();
+      const hasVoice = voiceInput.value.trim().length > 0;
+      const lockMode = lockModeEl.value;
+      const shouldAutoLockFirst = !persistentRef && chunks.length > 1 && (lockMode === 'force' || (lockMode === 'auto' && !hasVoice));
+
+      clearResults();
+      controller = new AbortController();
+      setBusy(true);
+      const t0 = performance.now();
+      let autoAnchorBlob = null;
+      const tips = [];
+      if (hasDoubleTagWarning) {
+        tips.push('检测到「风格括号指令」和正文开头同时存在英文括号 (...)，若非刻意叠加建议删去其一。');
+      }
+
+      try {
+        for (let i = 0; i < chunks.length; i++) {
+          let refObj = null;
+          let isAutoSource = false;
+          if (persistentRef) {
+            refObj = persistentRef;
+          } else if (shouldAutoLockFirst) {
+            if (i === 0) {
+              isAutoSource = true;
+            } else if (autoAnchorBlob) {
+              refObj = { blob: autoAnchorBlob, name: 'first_chunk_anchor.wav' };
+            }
+          }
+
+          let reqText = chunks[i];
+          if (effectiveTag && (!refObj || repeatTagWithRefEl.checked)) {
+            reqText = `${effectiveTag}${chunks[i]}`;
+          }
+
+          setStatus(
+            refObj
+              ? `正在按固定参考音合成第 ${i + 1} / ${chunks.length} 段...`
+              : (isAutoSource
+                ? `正在生成第 1 / ${chunks.length} 段（将作为后续各段的固定参考锚点）...`
+                : `正在合成第 ${i + 1} / ${chunks.length} 段...`)
+          );
+
+          const item = await synthesizeOne(base, reqText, chunks[i], refObj, isAutoSource, controller.signal);
+          if (isAutoSource) {
+            autoAnchorBlob = item.blob;
+            if (item.duration !== null && item.duration < 3.0) {
+              tips.push(`提示：第 1 段仅 ${item.duration.toFixed(1)} 秒，可能偏短导致锁音偏弱，建议加长首句至 5~12 秒。`);
+            }
+          }
+          chunkItems.push(item);
+          renderChunks();
+        }
+        await updateMergedAudio(true);
+        const lockNote = persistentRef
+          ? `（全部使用固定参考音：${persistentRef.name}）`
+          : (shouldAutoLockFirst ? '（后续段落均已固定锁定至第 1 段音频）' : '');
+        const tipText = tips.length ? ' ' + tips.join(' ') : '';
+        setStatus(
+          `全部 ${chunks.length} 段合成完成${lockNote}，总耗时 ${((performance.now() - t0) / 1000).toFixed(1)} 秒。${tipText}`,
+          tips.length ? 'warn' : 'ok'
+        );
+      } catch (err) {
+        if (chunkItems.length > 0) await updateMergedAudio(false);
+        if (err.name !== 'AbortError') {
+          setStatus(`出错（已完成 ${chunkItems.length} / ${chunks.length} 段）：${err.message}`, 'err');
+        }
+      } finally {
+        setBusy(false);
+        controller = null;
+      }
+    };
+
+    // 初始化
+    loadPrefs();
+    applyOnlineVoices(loadOnlineVoicesCache());
+    applyModeUi();
+  </script>
+</body>
+</html>
